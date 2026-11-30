@@ -4,13 +4,15 @@ import { For, createSignal } from "solid-js"
 import { Plugin } from "@opencode/plugin/tui"
 
 // Bead ids for the current session: a one-line index above the composer, and a picker
-// on ctrl+b.
+// on ctrl+y. Not ctrl+b: OpenCode's own keymap claims that twice (session.background
+// globally, input.move.left in the composer), and its config exposes no keybind
+// overrides, so a plugin layer binding on ctrl+b never fires.
 //
 // A click on an id opens the bead's Scotty page, and the picker pops the bead's
 // tmux-tooltip card and copies "<id> | <title>". The split is forced by OpenCode: its
 // link handler calls the http-only `open` helper, which rejects a tmux-tooltip:// href
 // outright, and the TUI takes mouse events itself so tmux's MouseUp1Pane binding never
-// sees the click. So the href must be https, and the card comes from ctrl+b.
+// sees the click. So the href must be https, and the card comes from ctrl+y.
 //
 // Everything about the card — fields, colors from beads.conf, copy text, URL — is built
 // by bead_link.zsh; this plugin never assembles one.
@@ -20,21 +22,52 @@ import { Plugin } from "@opencode/plugin/tui"
 //     grows without bound; ids are collected on turn end instead.
 //   - One shell call in flight at a time. bd is a single-writer embedded Dolt, so two
 //     concurrent reads take 1.5s where one takes 0.9s.
-const SCRIPT = `${process.env.HOME}/.config/opencode/bead-links.zsh`
+const SCRIPT = `${process.env.HOME}/.config/opencode/plugins/opencode-bead-links/bead-links.zsh`
 const TOOLTIP = `${process.env.HOME}/.config/bin/tmux-tooltip`
 const LOG = "/tmp/opencode-bead-links.log"
 const ID = /beads-[a-z0-9]+/g
 const MAX_FOOTER = 3
 const MAX_PICKER = 12
 // Only the tail is scanned: the ids in play are the ones just mentioned, and the scan
-// runs on every turn end.
-const TAIL = 20
+// runs on every turn end. 200, not 20: a turn writes one message per step, so 20 rows is
+// barely a turn of tool calls, and a session's bead mentions fall outside the window
+// within a couple of turns.
+const TAIL = 200
+
+// OpenCode opens a markdown link itself: a mouse-up on one calls the same `open` helper
+// the footer uses. So the "(url)" OpenTUI prints after every link is only the fallback for
+// a terminal that can follow an OSC 8 link. Terminal.app cannot, and the click still works,
+// so claim the capability: the URL text goes and the link stays clickable. Every markdown
+// block re-reads its flags on the renderer's "capabilities" event, so emitting it also
+// redraws the messages already on screen.
+const hideLinkURLs = (renderer: unknown) => {
+  const r = renderer as {
+    capabilities: { hyperlinks?: boolean } | null
+    _capabilities: unknown
+    on(event: string, listener: () => void): void
+    off(event: string, listener: () => void): void
+    emit(event: string): void
+  }
+  let forcing = false
+  const force = () => {
+    const caps = r.capabilities
+    if (forcing || !caps || caps.hyperlinks) return
+    forcing = true
+    r._capabilities = {...caps, hyperlinks: true}
+    r.emit("capabilities")
+    forcing = false
+  }
+  r.on("capabilities", force)
+  force()
+  return () => r.off("capabilities", force)
+}
 
 type Link = { id: string; card: string; page: string; title: string }
 
 export default Plugin.define({
   id: "opencode.bead-links.tui",
   setup(context) {
+    const stopLinkURLs = hideLinkURLs(context.renderer)
     const [links, setLinks] = createSignal<Link[]>([])
     let current = ""
     let ids: string[] = []
@@ -43,6 +76,27 @@ export default Plugin.define({
 
     const trace = (line: string) => {
       appendFile(LOG, `${new Date().toISOString()} ${line}\n`, () => {})
+    }
+
+    // Prose only. A tool result carries whole files and skill text, and those are full of
+    // example ids (beads-2ly, beads-p3k) that were never mentioned in the conversation;
+    // reasoning repeats whatever ids it is thinking about. Both crowd the picker with beads
+    // nobody asked about, so read `text` parts only, at the content level, and fall back to
+    // the raw message JSON when a message shape carries no text parts at all.
+    const proseOf = (messages: unknown): string => {
+      if (!Array.isArray(messages)) return ""
+      return messages
+        .flatMap((message) => {
+          const content = (message as {content?: unknown})?.content
+          return Array.isArray(content) ? content : []
+        })
+        .filter(
+          (part): part is {type: string; text: string} =>
+            (part as {type?: unknown})?.type === "text" &&
+            typeof (part as {text?: unknown})?.text === "string",
+        )
+        .map((part) => part.text)
+        .join("\n")
     }
 
     const scan = async (id: string): Promise<string[]> => {
@@ -57,7 +111,8 @@ export default Plugin.define({
         const messages = context.data.session.message.list(id) ?? []
         trace(`messages id=${id.slice(-6)} n=${Array.isArray(messages) ? messages.length : typeof messages}`)
         const slice = Array.isArray(messages) ? messages.slice(-TAIL) : messages
-        return [...new Set(JSON.stringify(slice).match(ID) ?? [])]
+        const found = (proseOf(slice) || JSON.stringify(slice)).match(ID) ?? []
+        return [...new Set(found)]
       } catch {
         return []
       }
@@ -89,11 +144,15 @@ export default Plugin.define({
       })
 
     // One load at a time: a second caller joins the first rather than starting a
-    // competing bd read.
+    // competing bd read. Every completed load is kept, so the picker can read what the
+    // footer already paid for: a cold load is 1-5s (a dozen ids, some of them ambiguous
+    // enough that bd has to resolve them), and pressing a key must not pay that again.
+    let allRows: Link[] = []
     const loadAll = (): Promise<Link[]> => {
       if (inflight) return inflight
       inflight = load(ids).then((rows) => {
         inflight = null
+        allRows = rows
         return rows
       })
       return inflight
@@ -154,7 +213,7 @@ export default Plugin.define({
         },
       })
     } catch {
-      // A missing slot must not take the TUI down; ctrl+b still works.
+      // A missing slot must not take the TUI down; ctrl+y still works.
     }
 
     try {
@@ -165,12 +224,15 @@ export default Plugin.define({
             id: "beads.openCard",
             title: "Bead: pick one and pop its card",
             group: "Beads",
-            bind: "ctrl+b",
+            bind: "ctrl+y",
             palette: true,
             run: async () => {
               const started = Date.now()
-              const rows = await loadAll()
-              trace(`ctrl+b ids=${ids.length} rows=${rows.length} ms=${Date.now() - started}`)
+              // What the footer already shows is what the picker offers: no shell call on the
+              // keypress. A load only happens on the first press after a turn that produced no
+              // rows at all.
+              const rows = allRows.length > 0 ? allRows : await loadAll()
+              trace(`ctrl+y ids=${ids.length} rows=${rows.length} ms=${Date.now() - started} cache=${allRows.length > 0 ? "hit" : "miss"}`)
               if (rows.length === 0) {
                 context.ui.toast.show({ message: "No bead ids in this session", variant: "info" })
                 return
@@ -199,12 +261,15 @@ export default Plugin.define({
     const stops = [
       context.data.on("session.execution.succeeded", (event) => {
         if (event.data.sessionID !== current) return
-        // Collect ids and warm every row in the background, so the next ctrl+b reads
+        // Collect ids and warm every row in the background, so the next ctrl+y reads
         // cache instead of paying a cold bd read while Ari waits.
         void warm(current)
       }),
     ]
 
-    return () => stops.forEach((stop) => stop())
+    return () => {
+      stops.forEach((stop) => stop())
+      stopLinkURLs()
+    }
   },
 })
