@@ -1,0 +1,210 @@
+#!/usr/bin/env zsh
+# nix-pin-update: move a JSON pin file to what a flake attribute says upstream.
+#
+# A pin file is a JSON object a Nix module reads with builtins.fromJSON (a version, a url, a hash), so a
+# package's version has one owner and moves without an edit to Nix code. Each --field names one key of
+# the file and the attribute path, under --from, whose value it takes. Nothing here knows any package:
+# the caller says which file, which attribute and which fields. A dry run unless --execute.
+set -euo pipefail
+
+readonly SCRIPT_PATH="${0:a}"
+readonly LIB_LOGGING="${ARI_ZSHLIB:-${HOME}/.claude/skills/ari-skill-shellscripts/lib}/logging.zsh"
+if [[ ! -r "${LIB_LOGGING}" ]]; then
+  print -u2 "[ERROR] missing shared logging lib | path='${LIB_LOGGING}'"
+  exit 1
+fi
+source "${LIB_LOGGING}"
+source "${ARI_ZSHLIB:-${HOME}/.claude/skills/ari-skill-shellscripts/lib}/dry_run.zsh"
+
+help() {
+  cat <<EOF
+${c_green}nix-pin-update${c_rst} — move a JSON pin file to what a flake attribute says upstream
+
+${c_bold}Usage:${c_rst}
+  nix-pin-update --pin FILE --from INSTALLABLE --field KEY=ATTR [--field KEY=ATTR]...
+                 [--commit] [--push] [--execute]
+
+${c_bold}Options:${c_rst}
+  --pin FILE          The JSON object to move; every --field KEY must already be in it
+  --from INSTALLABLE  The upstream package, as a flake attribute, e.g.
+                      github:NixOS/nixpkgs/nixpkgs-unstable#legacyPackages.aarch64-darwin.google-chrome
+  --field KEY=ATTR    Set KEY to the string at INSTALLABLE.ATTR (nix eval --raw); repeat per key,
+                      e.g. --field version=version --field url=src.url --field hash=src.outputHash
+  --commit            Commit the moved file, and only it, in the git repo that holds it
+  --push              With --commit: push that repo; a failed push is a warning, the commit stands
+  --execute           Write, commit and push; without it, a dry run that changes nothing
+  --dry-run           The default said out loud; wins over --execute
+  -h, --help          Show this help
+
+${c_bold}Output:${c_rst}
+  pin=FILE                  the file, links resolved
+  changed=0|1               whether upstream differs from the file
+  changed_fields=K1,K2      the keys that differ
+  dry_run=1|0
+  summary=TEXT              one line for a person, last, e.g. chrome-pin: version 1.2 -> 1.3
+EOF
+}
+
+#######################################
+# Put Nix's own directories on PATH when nix is not there: a launchd job starts without them.
+# Globals: PATH (written)
+#######################################
+ensure_nix_on_path() {
+  if command -v nix > /dev/null; then
+    return 0
+  fi
+  log::info "nix is not on PATH; adding Nix's profile directories"
+  export PATH="/etc/profiles/per-user/${USER}/bin:/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:${PATH}"
+}
+
+#######################################
+# Fail once, naming every missing tool.
+#######################################
+check_prerequisites() {
+  local -a missing=()
+  local tool
+  for tool in nix jq git; do
+    command -v "${tool}" > /dev/null || missing+=("${tool}")
+  done
+  if (( ${#missing} > 0 )); then
+    log::err "Missing tools | missing='${(j:, :)missing}'"
+    return 1
+  fi
+}
+
+#######################################
+# The line a person reads: the version move when the file has one, else the keys that moved.
+# Arguments: label, old JSON, new JSON, changed keys (comma-separated)
+#######################################
+summarize() {
+  local label="${1}" old_json="${2}" new_json="${3}" changed_fields="${4}"
+  local old_version new_version
+  old_version="$(jq -r '.version // empty' <<< "${old_json}")"
+  new_version="$(jq -r '.version // empty' <<< "${new_json}")"
+  if [[ -z "${changed_fields}" ]]; then
+    print -r -- "${label}: current${old_version:+ at ${old_version}}"
+    return 0
+  fi
+  if [[ -n "${old_version}" && "${old_version}" != "${new_version}" ]]; then
+    print -r -- "${label}: version ${old_version} -> ${new_version}"
+    return 0
+  fi
+  print -r -- "${label}: ${changed_fields} moved"
+}
+
+#######################################
+# Commit the pin file alone in its repo, and push when asked. A failed push only warns.
+# Arguments: file, message, push (true|false)
+#######################################
+commit_pin() {
+  local file="${1}" message="${2}" push="${3}"
+  local repo
+  repo="$(git -C "${file:h}" rev-parse --show-toplevel 2> /dev/null)" || {
+    log::err "The pin file is in no git repo, so --commit has nothing to commit to | file='${file}'"
+    return 1
+  }
+  run_mut git -C "${repo}" add -- "${file}"
+  run_mut git -C "${repo}" commit --quiet -m "${message}" -- "${file}"
+  if [[ "${push}" != true ]]; then
+    return 0
+  fi
+  run_mut git -C "${repo}" push --quiet || log::warn "Push failed; the commit stands | repo='${repo}'"
+}
+
+main() {
+  local -a args=("${@}")
+  local execute=false dry_run=false commit=false push=false pin="" from=""
+  local -a fields=()
+  while (( $# > 0 )); do
+    case "${1}" in
+      -h|--help) help; return 0 ;;
+      --pin) pin="${2:?--pin requires a value}"; shift 2 ;;
+      --from) from="${2:?--from requires a value}"; shift 2 ;;
+      --field) fields+=("${2:?--field requires a value}"); shift 2 ;;
+      --commit) commit=true; shift ;;
+      --push) push=true; shift ;;
+      --execute) execute=true; shift ;;
+      --dry-run) dry_run=true; shift ;;
+      *) log::err "Unknown flag | flag='${1}'"; help >&2; return 2 ;;
+    esac
+  done
+  resolve_dry_run "${execute}" "${dry_run}"
+
+  # massage
+  local file="${pin:A}"
+  local label="${file:t:r}"
+
+  # validate
+  if [[ -z "${pin}" || -z "${from}" || ${#fields} -eq 0 ]]; then
+    log::err "--pin, --from and at least one --field are required | pin='${pin}' from='${from}' fields='${#fields}'"
+    return 2
+  fi
+  if [[ "${push}" == true && "${commit}" != true ]]; then
+    log::err "--push needs --commit | push='${push}' commit='${commit}'"
+    return 2
+  fi
+  ensure_nix_on_path
+  check_prerequisites
+  local old_json
+  old_json="$(jq -ce 'if type == "object" then . else error("not an object") end' "${file}" 2> /dev/null)" || {
+    log::err "The pin is not a readable JSON object | file='${file}'"
+    return 1
+  }
+  local field key attr
+  for field in "${fields[@]}"; do
+    key="${field%%=*}"
+    attr="${field#*=}"
+    if [[ "${field}" != *=* || -z "${key}" || -z "${attr}" ]]; then
+      log::err "A field is KEY=ATTR | field='${field}' example='version=version'"
+      return 2
+    fi
+    if ! jq -e --arg key "${key}" 'has($key)' <<< "${old_json}" > /dev/null; then
+      log::err "The pin has no such key; a field moves a key, it never adds one | key='${key}' file='${file}'"
+      return 1
+    fi
+  done
+
+  # logic
+  local new_json="${old_json}" value
+  local -a changed=() refresh=(--refresh)
+  for field in "${fields[@]}"; do
+    key="${field%%=*}"
+    attr="${field#*=}"
+    # the first read asks upstream again; the rest are of the same commit
+    value="$(nix eval "${refresh[@]}" --raw "${from}.${attr}")" || {
+      log::err "Upstream did not answer for a field | from='${from}' attr='${attr}'"
+      return 1
+    }
+    refresh=()
+    if [[ -z "${value}" ]]; then
+      log::err "Upstream gave an empty value | from='${from}' attr='${attr}'"
+      return 1
+    fi
+    if [[ "$(jq -r --arg key "${key}" '.[$key]' <<< "${old_json}")" != "${value}" ]]; then
+      changed+=("${key}")
+    fi
+    new_json="$(jq -c --arg key "${key}" --arg value "${value}" '.[$key] = $value' <<< "${new_json}")"
+  done
+
+  local changed_fields="${(j:,:)changed}"
+  local summary
+  summary="$(summarize "${label}" "${old_json}" "${new_json}" "${changed_fields}")"
+  if (( ${#changed} > 0 )); then
+    log::info "Upstream moved | file='${file}' changed_fields='${changed_fields}'"
+    jq . <<< "${new_json}" | write_mut "${file}"
+    if [[ "${commit}" == true ]]; then
+      commit_pin "${file}" "${summary} (nix-pin-update)" "${push}"
+    fi
+  fi
+  report_dry_run "${SCRIPT_PATH}" "${args[@]}"
+
+  cat <<EOF
+pin=${file}
+changed=$(( ${#changed} > 0 ))
+changed_fields=${changed_fields}
+dry_run=${DRY_RUN}
+summary=${summary}
+EOF
+}
+
+main "${@}"
