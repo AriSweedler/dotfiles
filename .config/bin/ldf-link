@@ -13,7 +13,9 @@
 #
 # A real file where a link goes is replaced only when its bytes equal the source's (a machine
 # moving onto the repo); otherwise it is refused and named. A link into the repo whose source is
-# gone is pruned.
+# gone is pruned. A tracked symlink (a pointer outside the tier: pipx's entry point, a shared-tier
+# skill, a checkout) is reproduced at its own target, not chained through the clone, and a live
+# link that already names that target is satisfied.
 #
 #   machines file: one line per machine, its name then its tags; # starts a comment
 #     ozone mac
@@ -111,6 +113,24 @@ fi
 changes=0 refusals=0
 for rel in "${(@k)source_of}"; do
   src="${source_of[${rel}]}" dst="${TARGET}/${rel}"
+  # A tracked symlink is a pointer outside the tier (pipx's entry point, a shared-tier skill, a
+  # checkout). Reproduce its target rather than chain through the clone, and accept a live link
+  # that already names either the target or the repo's copy.
+  if [[ -L "${src}" ]]; then
+    target="$(readlink "${src}")"
+    if [[ -L "${dst}" ]]; then
+      [[ "$(readlink "${dst}")" == "${src}" || "$(readlink "${dst}")" == "${target}" ]] && continue
+      print -u2 -- "refuse ${dst}: a link to $(readlink "${dst}"), the repo's copy names ${target}"; refusals=$((refusals + 1))
+      continue
+    fi
+    if [[ -e "${dst}" ]]; then
+      print -u2 -- "refuse ${dst}: exists and is not a link to ${target}"; refusals=$((refusals + 1))
+      continue
+    fi
+    say link "${dst} -> ${target}"; changes=$((changes + 1))
+    (( execute )) && mkdir -p "${dst:h}" && ln -s "${target}" "${dst}"
+    continue
+  fi
   if [[ -L "${dst}" ]]; then
     [[ "$(readlink "${dst}")" == "${src}" ]] && continue
     # a link of ours to another layer's copy (a tag file local now overrides): repoint it
