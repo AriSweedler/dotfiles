@@ -39,7 +39,7 @@ Checks, in order:
      ignore flags, and staleness vs karabiner.ts sources
   3. Which physical devices the daemon grabbed vs merely observed
      (grabbed = events are being remapped; observed = watched only)
-  4. Daemon↔agent IPC health (recent "Operation timed out" errors —
+  4. Daemon↔agent IPC health (recent failures with no reconnect after them —
      the usual cause of "config looks fine but nothing remaps")
   5. Last successful config load and virtual keyboard readiness
 
@@ -114,8 +114,9 @@ check_process() {
 }
 
 #######################################
-# Check all Karabiner processes expected on a healthy 16.x install
-# (16.3 renamed karabiner_console_user_server to Karabiner-Console-User-Server).
+# Check all Karabiner processes expected on a healthy install (16.3 renamed
+# karabiner_console_user_server to Karabiner-Console-User-Server; 17.0 moved the helpers into
+# Karabiner-Elements.app/Contents/Helpers, names unchanged).
 # Globals: USER, ISSUES
 # Arguments: none
 #######################################
@@ -249,7 +250,7 @@ check_device_grab() {
 }
 
 #######################################
-# Check the daemon↔agent IPC link for recent timeouts, and find the last
+# Check the daemon↔agent IPC link for recent failures it has not recovered from, and find the last
 # successful config load + virtual keyboard readiness in the daemon log.
 # Globals: AGENT_LOG, DAEMON_LOG, AGENT_TIMEOUTS_RECENT, CONFIG_LAST_LOADED,
 #          VIRTUAL_KEYBOARD_READY, ISSUES
@@ -264,15 +265,20 @@ check_daemon_link() {
 
     if [[ -r "${AGENT_LOG}" ]]; then
         AGENT_TIMEOUTS_RECENT="$(awk -v cutoff="${cutoff}" '
-            /core_service_daemon_client error/ {
+            # Karabiner-Elements 17.0 moved this link from a UNIX socket to XPC: a failure is now
+            # "connect_failed: …" or "request failed: …"; "error: Operation timed out" is the
+            # older spelling. A restart logs a burst of them and then "is connected", so only
+            # the failures after the last connect count.
+            /core_service_daemon_client is connected/ { n = 0 }
+            /core_service_daemon_client (error|connect_failed|request failed)/ {
                 ts = substr($0, 2, 19)
                 if (ts >= cutoff) n++
             }
             END { print n + 0 }' "${AGENT_LOG}")"
         if (( AGENT_TIMEOUTS_RECENT > 0 )); then
-            note_issue "agent cannot reach daemon (this breaks remapping while config looks fine) | timeouts='${AGENT_TIMEOUTS_RECENT}' window_min='${minutes}' fix='launchctl kickstart -k system/org.pqrs.service.daemon.Karabiner-Core-Service'"
+            note_issue "agent cannot reach daemon (this breaks remapping while config looks fine) | failures='${AGENT_TIMEOUTS_RECENT}' window_min='${minutes}' fix='launchctl kickstart -k system/org.pqrs.service.daemon.Karabiner-Core-Service-v3'"
         else
-            log::ok "no recent daemon↔agent timeouts | window_min='${minutes}'"
+            log::ok "no unrecovered daemon↔agent failures | window_min='${minutes}'"
         fi
     else
         log::warn "agent log unreadable, skipping link check | agent_log='${AGENT_LOG}'"

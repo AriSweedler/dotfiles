@@ -41,7 +41,7 @@ The database is never modified — reads run against a throwaway copy.
 - **Clicking** through AX needs **Accessibility**.
 
 Run from a terminal, both usually come for free. Under Karabiner the keybindings
-run as `karabiner_console_user_server`, which must be granted both itself — see
+run as `Karabiner-Console-User-Server`, which must be granted both itself — see
 `set-fda-perms` and the `notif-click-slack` handler, which surface a missing
 grant instead of failing silently.
 

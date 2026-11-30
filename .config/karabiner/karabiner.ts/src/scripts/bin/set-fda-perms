@@ -16,7 +16,8 @@ export OTTO_LOG_NOTIF_TITLE="set-fda-perms"
 export OTTO_DEBUG="${OTTO_DEBUG:-0}"
 source "${HOME}/.config/zsh/plugins/log.zsh"
 
-readonly DEFAULT_BIN="/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_console_user_server"
+# Karabiner-Elements 17.0 keeps its helpers inside the app bundle.
+readonly DEFAULT_BIN="/Applications/Karabiner-Elements.app/Contents/Helpers/Karabiner-Console-User-Server.app"
 bin="${1:-${DEFAULT_BIN}}"
 
 if [[ ! -e "${bin}" ]]; then
@@ -34,4 +35,4 @@ log::info "Revealed binary in Finder"
 log::info "Opened Full Disk Access settings pane"
 
 log::info "Grant: click +, Cmd+Shift+G, Cmd+V, Return, Open, toggle ON"
-log::info "Then restart the process | restart='pkill -x ${bin:t}'"
+log::info "Then restart the process | restart='pkill -x ${bin:t:r}'"
