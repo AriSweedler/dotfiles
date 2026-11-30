@@ -1,0 +1,6 @@
+# macOS 27.2.1 (26B131): as 26.6.2. An on-screen banner sits directly in the scroll area
+# (read from the tree with a banner up); the open tray was not re-read, and the optional last
+# step covers it either way.
+alert AXNotificationCenterAlert
+stack AXNotificationCenterAlertStack
+container AXWindow AXGroup AXGroup AXScrollArea AXGroup?

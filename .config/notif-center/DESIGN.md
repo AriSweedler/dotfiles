@@ -111,7 +111,9 @@ container AXWindow AXGroup AXGroup AXScrollArea AXGroup?
 A miss on a macOS without its own file says so in its banner. The banner's click
 copies the path of `/tmp/notif-center/miss.md` and opens it: the result, how to
 tell a stale layout from a real miss, the steps below, and the AX tree after the
-miss. A miss with the macOS's own layout gets a plain banner. To add a file:
+miss. A miss with the macOS's own layout gets a plain banner, and so does
+`fail: no notification tray` on any macOS: Notification Center had no window, so
+no layout was consulted. To add a file:
 
 1. Read the tree with a banner on screen: `notif-center tree`.
 2. Copy the closest file to `macos/<sw_vers -productVersion>.layout` in the clone and

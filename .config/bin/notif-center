@@ -612,8 +612,8 @@ _write_report() {
   click looked in the wrong element. Add the layout (below).
 - \`fail: notification container not found\`: an element on the layout's \`container\` path no
   longer exists. Add the layout.
-- \`notfound:0\` or \`fail: no notification tray\` with nothing on screen: a real miss. Adding
-  the layout still silences this banner.
+- \`notfound:0\` with nothing on screen: a real miss. Adding the layout still silences this
+  banner.
 
 ## Add the layout
 
@@ -658,7 +658,9 @@ _notify_file() {
 
 # The miss banner, so a miss is visible from a Hyper+N keybind. Skipped under --quiet, so a caller
 # can chain a fallback before announcing a miss. On a macOS without its own layout the banner
-# blames that, and its click opens REPORT_FILE.
+# blames that, and its click opens REPORT_FILE, unless the result is "no notification tray":
+# Notification Center had no window at all, which is read before any layout step, so no layout
+# could have found a notification. That miss is real on every macOS and gets the plain banner.
 # Arguments: app pattern, match pattern, the engine's result
 _notify_empty() {
   (( ${_QUIET_EMPTY:-0} )) && return 0
@@ -668,7 +670,7 @@ _notify_empty() {
   else what="notification"; fi
   local msg="No ${what} found to click"
   [[ "${result}" == fail:* ]] && msg+=" (${result#fail: })"
-  if [[ -z "${NC_LAYOUT_VERSION}" ]] || (( NC_LAYOUT_EXACT )); then
+  if [[ -z "${NC_LAYOUT_VERSION}" || "${result}" == "fail: no notification tray" ]] || (( NC_LAYOUT_EXACT )); then
     OTTO_LOG_NOTIFY_SECS=3 log::notify "${msg}"
     return 0
   fi
