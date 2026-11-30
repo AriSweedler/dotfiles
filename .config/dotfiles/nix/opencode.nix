@@ -29,15 +29,23 @@
     };
   };
 
-  config.xdg.configFile."opencode/cli.json".text = builtins.toJSON {
-    "$schema" = "https://opencode.ai/v2/cli.json";
-    tabs = {
-      mode = "on";
-      scope = "cwd";
-      layout = "horizontal";
-      indicators = "status";
+  config = {
+    # Bindings every machine gets; a machine adds or overrides one in its local flake.
+    dotfiles.opencode.keybinds = {
+      "theme.switch" = "<leader>z";
+      "mcp.list" = "<leader>k";
     };
-    keybinds = { leader = config.dotfiles.opencode.leader; } // config.dotfiles.opencode.keybinds;
-    leader = { timeout = config.dotfiles.opencode.leaderTimeout; };
-  } + "\n";
+
+    xdg.configFile."opencode/cli.json".text = builtins.toJSON {
+      "$schema" = "https://opencode.ai/v2/cli.json";
+      tabs = {
+        mode = "on";
+        scope = "cwd";
+        layout = "horizontal";
+        indicators = "status";
+      };
+      keybinds = { leader = config.dotfiles.opencode.leader; } // config.dotfiles.opencode.keybinds;
+      leader = { timeout = config.dotfiles.opencode.leaderTimeout; };
+    } + "\n";
+  };
 }

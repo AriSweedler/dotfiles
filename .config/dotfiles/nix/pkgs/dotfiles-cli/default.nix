@@ -23,6 +23,11 @@ stdenvNoCC.mkDerivation {
     install -Dm755 -t $out/bin bin/dotfiles
     mkdir -p $out/dotfiles $out/zsh/plugins $out/zsh/lib
     cp -R dotfiles/cmd dotfiles/lib dotfiles/steps dotfiles/assets $out/dotfiles/
+    # The await lib the chrome_exoskeleton step's assist sources from claude/skills, beside the
+    # zsh/plugins it already finds: the store copy must resolve it, or init cannot walk a human
+    # through the Load unpacked.
+    install -Dm644 claude/skills/ari-skill-shellscripts/lib/await.zsh \
+      $out/claude/skills/ari-skill-shellscripts/lib/await.zsh
     # The cli library (verbs, kinds, the linter, the completion compiler), which lib/cli.zsh
     # loads from beside dotfiles/.
     cp -R zsh/lib/cli $out/zsh/lib/cli
