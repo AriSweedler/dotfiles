@@ -38,7 +38,10 @@ unclear, ask Ari, naming the machines each choice reaches (`machines`).
 
 `ldf-link` (`~/.config/bin/ldf-link`, a dry run unless `--execute`) links each `~/.local/<path>` to
 `local/<machine>/<path>`, else to the one tag that has it: local beats a tag. It prunes links into
-the clone whose source is gone, and replaces a real file only when identical. Every home-manager
+the clone whose source is gone, and replaces a real file only when identical. A tracked symlink (a
+pointer outside the tier: pipx's entry point, a shared-tier skill, a checkout) is reproduced at its
+own target rather than chained through the clone, so a live link naming that target is satisfied and
+reported as nothing to change. Every home-manager
 activation runs it (`~/.config/dotfiles/nix/ldf.nix`), but a switch that changes nothing in the
 system does not activate: after a fresh clone, a new file or a pull, run `ldf-link --execute`
 yourself. Exit 1 has three causes:
