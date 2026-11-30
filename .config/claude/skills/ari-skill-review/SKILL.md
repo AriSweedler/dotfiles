@@ -11,7 +11,7 @@ Dispatch expert reviewers against a skill. Challenge their findings, deduplicate
 
 - **Reviewers MUST NOT change the skill's purpose.** Route any finding that does to `spec-questions.md` for the user.
 - **Reviewers read; they NEVER write outside the skill directory or the review folder.** Editing is out, and so is running any mode of the reviewed skill's scripts that writes elsewhere: the clipboard, a tmux pane, a remote host, a repo, a calendar. Probing is read-only (`--help`, `--print`, a dry run); a mode with no read-only form is reported as untested, never run. Every brief this skill dispatches carries this rule, the edge-case reviewer's included.
-- **Every reviewer runs on Opus, never on Fable.** Each Agent call this skill makes, a re-dispatch included, MUST pass `model: "opus"`: an Agent call without `model` inherits the caller's model, Fable included. NEVER fork a reviewer: a fork ignores `model` and runs on the parent's. A thread that cannot spawn on Opus runs the panel inline (**Dispatch reviewers**), never on another model.
+- **Every reviewer runs on the strongest model the harness can name, and the report says which.** On a harness whose Agent tool takes a `model` (Claude Code), every call this skill makes, a re-dispatch included, MUST pass `model: "opus"`, never Fable: a call without `model` inherits the caller's model, Fable included. NEVER fork a reviewer: a fork ignores `model` and runs on the parent's. **A harness whose Agent tool takes no `model` parameter** (OpenCode, Codex) dispatches the same panel without one and reports `model: harness default`, so the caller knows the pin was not honored; that is a recorded deviation, never a reason to skip the panel. Run the panel inline (**Dispatch reviewers**) only when there is no Agent tool at all.
 - **In a subagent, NEVER Write `findings.md`; the ranked list goes in your output.** The harness refuses a subagent's Write to `findings.md` in any directory ("Subagents should return findings as text"). A Write refused with that text means you are in a subagent: NEVER retry it through a Bash redirect or a renamed file; switch to the subagent row of **Run modes**.
 - **Write like Kernighan & Ritchie:** terse, precise, complete.
 
@@ -32,6 +32,7 @@ The reply to a caller:
 ```markdown
 review folder: /tmp/skill-review/ari-foo/20261105T182548Z
 reviewers: 8/8 returned
+model: opus | harness default
 findings: inline
 ## 1. Subagent test is a guess
 **Flagged by:** clarity, deflake
@@ -69,12 +70,13 @@ zsh $HOME/.claude/skills/ari-skill-review/bin/setup.zsh --skill <skill-name>
 
 ### Dispatch reviewers
 
-Launch one agent per entry in **Reviewer panel**, all **in parallel**, with the Agent tool, `model: "opus"` on every call, and this prompt; say `dispatched <n>`:
+Launch one agent per entry in **Reviewer panel**, all **in parallel**, with the Agent tool, `model: "opus"` on every call where the tool takes one, and this prompt; say `dispatched <n>`:
 
 ```
 GOOD: Agent({description: "review clarity", model: "opus", prompt: "<the prompt below, filled in>"})
 BAD:  Agent({description: "review clarity", prompt: …})                        ← no model: inherits the caller's, Fable included
 BAD:  Agent({subagent_type: "fork", model: "opus", prompt: …})                ← a fork ignores model
+GOOD (a harness whose Agent tool takes no `model`): Agent({description: "review clarity", prompt: …})
 ```
 
 > You are reviewing a Claude Code skill as a {role} expert. Its purpose, verbatim: "{purpose}". Do NOT suggest changes to this purpose; list any problem with the purpose itself under a final `## Spec questions` heading, never among your recommendations.
@@ -85,9 +87,11 @@ BAD:  Agent({subagent_type: "fork", model: "opus", prompt: …})                
 >
 > Return specific, actionable recommendations, most important first, each as `## n. {title}`, `**Problem:**`, `**Fix:**`. Write them to {investigation_folder}/{stem}.md, which already exists (write it directly; no `mkdir` or `touch`), and return the same list as your final reply.
 
-No Agent tool, or no Opus spawn (the Agent tool takes no `model`, or refuses `opus`): run each entry yourself in panel order, writing its `{stem}.md` before starting the next, and report `reviewers: inline`; cross-reviewer agreement then carries no weight.
+No Agent tool at all: run each entry yourself in panel order, writing its `{stem}.md` before starting the next, and report `reviewers: inline`; cross-reviewer agreement then carries no weight.
 
-**A limit is not a missing Opus spawn: NEVER do a refused or killed reviewer's pass yourself, and NEVER re-spawn it on another model.** Retry it on Opus instead:
+**A harness whose Agent tool takes no `model` parameter** is not that case: dispatch every entry, one agent each, without `model`, and report `model: harness default` under the `reviewers:` line.
+
+**A limit is not a missing Opus spawn: NEVER do a refused or killed reviewer's pass yourself, and NEVER re-spawn it on another model.** Retry it the same way the panel ran (on Opus where the harness takes a model):
 
 - The concurrent-subagent limit refuses a spawn → spawn that reviewer again, `model: "opus"`, each time one of your running reviewers finishes; the panel runs in smaller batches, never with a reviewer skipped.
 - A rate limit kills a reviewer mid-run → resume it once (`SendMessage` to the same agent), or, when it cannot be resumed, re-spawn it once with `model: "opus"`.
