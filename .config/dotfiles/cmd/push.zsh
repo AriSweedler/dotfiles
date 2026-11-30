@@ -255,16 +255,17 @@ push_tier() {
 }
 
 #######################################
-# The shared flake's lock for a dev repo follows its published HEAD: `nix flake update <input>`
-# moves the input to the repo's origin/main, and flake.lock is committed alone (message
-# '<name>: bump to <sha> (<subject>)'), so the shared push after the repos carries it. Returns 0
-# bumped, 2 nothing to do (lock already there, checkout not ahead of it, no shared repo), 1
-# refused or failed.
+# The shared flake's lock for a dev repo follows its published HEAD: the input is pinned to the
+# commit just pushed (`nix flake lock --override-input <input> github:<owner>/<repo>/<sha>`), and
+# flake.lock is committed alone (message '<name>: bump to <sha> (<subject>)'), so the shared push
+# after the repos carries it. A pinned rev is fetched by rev, so no branch lookup decides it: a
+# rate-limited one resolves a stale cached commit. Returns 0 bumped, 2 nothing to do (lock already
+# there, checkout not ahead of it, no shared repo), 1 refused or failed.
 # Arguments:
 #   $1 - dev repo path
 #######################################
 bump_pointer() {
-  local repo="${1}" input="${SUBMODULE_INPUT[${1}]:-${1:t}}" pointer head locked count=1 subject message out
+  local repo="${1}" input="${SUBMODULE_INPUT[${1}]:-${1:t}}" pointer head locked count=1 subject message out slug
   local lock_rel="${SHARED_FLAKE_LOCK#${ARI_DOTFILES_DF_WORK_TREE}/}"
   is_repo_present shared || return 2
   [[ -r "${SHARED_FLAKE_LOCK}" ]] || return 2
@@ -275,6 +276,13 @@ bump_pointer() {
     log::warn "pointer not bumped: checkout is not ahead of the lock | repo='${repo}' locked='${pointer:0:7}' head='${head:0:7}' fix='dotfiles pull, or git -C ~/${repo} switch main'"
     return 2
   fi
+  # The input's GitHub slug, for the pinned flakeref: dev-repos holds 'https://github.com/<owner>/<repo>.git'.
+  slug="${SUBMODULE_URL[${repo}]:-}"
+  slug="${slug#https://github.com/}"; slug="${slug%.git}"
+  if [[ "${slug}" != */* || "${slug}" == */*/* || "${slug}" == *:* ]]; then
+    log::err "pointer not bumped: the dev repo's url is not a GitHub slug | repo='${repo}' url='${SUBMODULE_URL[${repo}]:-}' fix='dev-repos: url = https://github.com/<owner>/<repo>.git'"
+    push::record "${repo:t} pointer" failed "${head}"; return 1
+  fi
   [[ -z "${pointer}" ]] || count="$(repo_git "${repo}" rev-list --count "${pointer}..${head}")"
   subject="$(repo_git "${repo}" log -1 --format=%s "${head}")"
   message="${repo:t}: bump to ${head:0:7} (${subject})"
@@ -283,15 +291,15 @@ bump_pointer() {
     log::info "dry-run, would bump | repo='${repo}' input='${input}' from='${pointer:0:7}' to='${head:0:7}' message='${message}'"
     push::record "${repo:t} pointer" "would bump" "${head}"; return 0
   fi
-  if ! out="$(nix flake update "${input}" --flake "path:${SHARED_FLAKE_LOCK:h}" 2>&1)"; then
+  if ! out="$(nix flake lock --override-input "${input}" "github:${slug}/${head}" "path:${SHARED_FLAKE_LOCK:h}" 2>&1)"; then
     print -r -- "${out}" >&2
-    log::err "lock update failed | repo='${repo}' input='${input}' fix='see the nix output above'"
+    log::err "lock update failed | repo='${repo}' input='${input}' pin='github:${slug}/${head}' fix='see the nix output above'"
     push::record "${repo:t} pointer" failed "${head}"; return 1
   fi
   locked="$(jq -r --arg i "${input}" '.nodes[$i].locked.rev // empty' "${SHARED_FLAKE_LOCK}" 2>/dev/null)"
   if [[ "${locked}" != "${head}" ]]; then
     repo_git shared checkout -q -- "${lock_rel}" 2>/dev/null || true
-    log::err "lock update did not land on the pushed HEAD | repo='${repo}' input='${input}' locked='${locked:0:7}' head='${head:0:7}' fix='dotfiles pull (origin/main moved past it; pull fast-forwards a dev repo), then dotfiles push'"
+    log::err "lock update did not land on the pushed HEAD | repo='${repo}' input='${input}' locked='${locked:0:7}' head='${head:0:7}' fix='nix flake lock --override-input ${input} github:${slug}/${head} path:${SHARED_FLAKE_LOCK:h}'"
     push::record "${repo:t} pointer" failed "${head}"; return 1
   fi
   # `commit -- <path>` records this path alone; anything else staged in the shared tier stays staged.

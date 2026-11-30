@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Fake nix: logs every call. `flake lock` appends the overridden input to the flake's flake.lock
-# (so the lock "moves" when the rev does); `flake update INPUT --flake path:DIR` locks INPUT in
-# DIR/flake.lock (JSON) at its checkout's origin/main, GitHub's main in this world (the checkout
-# found through $HOME/.config/dotfiles/dev-repos), or at NIX_SHIM_UPDATE_REV when set (a host
-# flake's dotfiles input, which is no dev repo); `eval` prints NIX_SHIM_HOSTS one per line;
-# `build` prints a store path (NIX_SHIM_BUILD_OUT when set). NIX_SHIM_FAIL=<subcommand> makes that one exit 1.
+# Fake nix: logs every call. `flake lock --override-input NAME REF` pins: a github REF sets
+# NAME's locked rev in a JSON flake.lock, and any other REF (cmd/switch.zsh's git+file ones) is
+# appended as written to a lock that is not JSON (so the lock "moves" when the rev does);
+# `flake update INPUT --flake path:DIR` locks INPUT in DIR/flake.lock (JSON) at its checkout's
+# origin/main, GitHub's main in this world (the checkout found through
+# $HOME/.config/dotfiles/dev-repos), or at NIX_SHIM_UPDATE_REV when set (a stale cached resolution,
+# or a host flake's dotfiles input, which is no dev repo); `eval` prints NIX_SHIM_HOSTS one per
+# line; `build` prints a store path (NIX_SHIM_BUILD_OUT when set). NIX_SHIM_FAIL=<subcommand> makes
+# that one exit 1.
 set -u
 printf '%s\n' "$*" >> "${BREW_SHIM_LOG_DIR:?BREW_SHIM_LOG_DIR unset}/nix.log"
 sub="${1:-}"
@@ -12,17 +15,26 @@ sub="${1:-}"
 if [[ "${sub}" == "${NIX_SHIM_FAIL:-}" ]]; then echo "nix shim: ${sub} failed" >&2; exit 1; fi
 case "${sub}" in
   "flake lock")
-    input="" flake=""
+    flake=""
     shift 2
+    for arg in "$@"; do case "${arg}" in path:*) flake="${arg#path:}" ;; esac; done
+    lock="${flake}/flake.lock"
     while (( $# )); do
       case "$1" in
-        --override-input) input="$3"; shift 3 ;;
-        path:*) flake="${1#path:}"; shift ;;
+        --override-input)
+          name="$2" ref="$3"
+          if [[ "${ref}" == github:*/*/* ]] && jq -e '.nodes' "${lock}" >/dev/null 2>&1; then
+            slug="${ref#github:}"; owner="${slug%%/*}"; rest="${slug#*/}"
+            jq --arg i "${name}" --arg o "${owner}" --arg p "${rest%%/*}" --arg r "${rest##*/}" \
+              '.nodes[$i].locked = {type: "github", owner: $o, repo: $p, rev: $r}' "${lock}" > "${lock}.tmp" &&
+              mv "${lock}.tmp" "${lock}"
+          else
+            grep -qxF "${ref}" "${lock}" 2>/dev/null || printf '%s\n' "${ref}" > "${lock}"
+          fi
+          shift 3 ;;
         *) shift ;;
       esac
     done
-    lock="${flake}/flake.lock"
-    grep -qxF "${input}" "${lock}" 2>/dev/null || printf '%s\n' "${input}" > "${lock}"
     ;;
   "flake update")
     input="${3:?flake update needs an input}" flake=""
