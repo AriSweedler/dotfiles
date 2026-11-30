@@ -5,7 +5,7 @@ description: Edit, switch and roll back Ari's dotfiles under the Nix port (nix-d
 
 # Dotfiles under Nix
 
-Ari's dotfiles run on nix-darwin and home-manager: the local flake takes the shared one from the plain clone `~/dotfiles`, `dotfiles switch` activates the generation they build, and home-manager links the clone's files into `$HOME`, except the bins Ari runs everywhere, which it places from packages built at the clone's HEAD (package what you run, link what you edit). Here: changing a file, a module-written config, a packaged bin or a tool, packaging another bin, verifying and switching, rolling back, what Nix owns, and installing or removing Nix; `/ari-dotfiles` stays the authority for tiers, commits, review and pushing.
+Ari's dotfiles run on nix-darwin and home-manager: the local flake takes the shared one from the plain clone `~/dotfiles`, `dotfiles switch` activates the generation they build, and home-manager links the clone's files into `$HOME`, except the bins Ari runs everywhere, which it places from packages built at the clone's HEAD (package what you run, link what you edit). Here: changing a file, a module-written config, a packaged bin or a tool, packaging another bin, verifying and switching, deploying a NixOS host from this Mac (`dotfiles switch --remote`), rolling back, what Nix owns, and installing or removing Nix; `/ari-dotfiles` stays the authority for tiers, commits, review and pushing.
 
 ## Rules
 
