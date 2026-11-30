@@ -265,6 +265,11 @@ dotfiles logs --repo shared                       # or --repo .config/chrome-exo
 
 ## Placement rules
 
+### Tiers, by specificity
+
+A file also lands in one of three tiers by specificity, and this section owns that model; `/ari-dotfiles-nix` owns only the Nix mechanics that implement it (**Modules**).
+*Global* (`darwinModules.default`, `homeModules.default`) applies to every machine. A *tag* applies to a subset, picked by OS, hardware or purpose. *Local* applies to exactly one machine: a Mac's local flake, or the `homeModules` a NixOS host's own flake passes to `lib.nixosHome`. Whatever is true of one machine goes in local, never in global or a tag. Tags today: purpose, `homeModules.personal` (public, imported only by a personal machine's flake); OS, through the entry point (`lib.darwinSystem` adds `darwin.nix`) and `pkgs.stdenv.hostPlatform.isDarwin` inside shared modules, not as a module of its own. No hardware tag exists yet. A more specific tier wins over a less specific one; nothing implements that yet.
+
 - **Generic → `~/.config` (df).** Anything correct on every machine: shell
   plugins, PATH policy (`prepend_to_path` for `~/.local/bin` and
   `$XDG_DATA_HOME/bin` is policy, not local), git config, nvim, `~/.config/bin`.
