@@ -26,7 +26,9 @@ const SCRIPT = `${process.env.HOME}/.config/opencode/plugins/opencode-bead-links
 const TOOLTIP = `${process.env.HOME}/.config/bin/tmux-tooltip`
 const LOG = "/tmp/opencode-bead-links.log"
 const ID = /beads-[a-z0-9]+/g
-const MAX_FOOTER = 3
+// The footer is the session's index, not the last few: it cannot follow the viewport (the
+// slot gets a session id and no scroll state), so it shows every bead the session mentions,
+// which is the same list the picker offers.
 const MAX_PICKER = 12
 // Only the tail is scanned: the ids in play are the ones just mentioned, and the scan
 // runs on every turn end. 200, not 20: a turn writes one message per step, so 20 rows is
@@ -178,7 +180,7 @@ export default Plugin.define({
       }
       attempts = 0
       const rows = await loadAll()
-      setLinks(rows.slice(-MAX_FOOTER))
+      setLinks(rows)
     }
 
     // Called from the render prop, which is where the session id actually is.

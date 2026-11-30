@@ -51,19 +51,25 @@ no_scotty() {
 }
 
 main() {
-  local workspace="${HOME}/beads"
+  local -a workspaces=()
   while [[ "${1:-}" == --* ]]; do
     case "$1" in
-      --workspace) workspace="$2"; shift 2 ;;
+      --workspace) workspaces+=("$2"); shift 2 ;;
       *) print -u2 -r -- "bead-links: unknown flag '$1'"; return 64 ;;
     esac
   done
+  # A machine can hold more than one beads database, and the ids in play decide which one owns
+  # them, so ask each candidate and keep the first that knows an id. $HOME/beads was the old
+  # default and is often a different database; $HOME/h/beads is the one the Cilium and dotfiles
+  # work lives in.
+  (( ${#workspaces} )) || workspaces=("${HOME}/h/beads" "${HOME}/beads")
   (( $# )) || return 0
 
-  python3 - "${BD}" "${workspace}" "${BEAD_LINK}" "${BEADS_CONF}" "${CACHE}" "${CACHE_TTL}" "$(no_scotty)" "$@" <<'PY'
+  python3 - "${BD}" "${(j.:.)workspaces}" "${BEAD_LINK}" "${BEADS_CONF}" "${CACHE}" "${CACHE_TTL}" "$(no_scotty)" "$@" <<'PY'
 import json, os, re, subprocess, sys, time
 
-bd, workspace, bead_link, conf_path, cache_path, ttl, no_scotty = sys.argv[1:8]
+bd, workspace_list, bead_link, conf_path, cache_path, ttl, no_scotty = sys.argv[1:8]
+workspaces = [w for w in workspace_list.split(":") if w]
 ttl = int(ttl)
 no_scotty = no_scotty == "1"
 ids = sys.argv[8:]
@@ -102,13 +108,19 @@ def definitions(out):
 
 if missing:
     beads = {}
-    out = subprocess.run([bd, "-C", workspace, "show", *missing, "--json"],
-                         capture_output=True, text=True)
-    if out.returncode == 0 and out.stdout.strip():
+    for workspace in workspaces:
+        out = subprocess.run([bd, "-C", workspace, "show", *missing, "--json"],
+                             capture_output=True, text=True)
+        if out.returncode != 0 or not out.stdout.strip():
+            continue
         try:
-            beads = {b["id"]: b for b in json.loads(out.stdout)}
+            found = {b["id"]: b for b in json.loads(out.stdout)}
         except json.JSONDecodeError:
-            beads = {}
+            continue
+        # A workspace that knows none of the ids is a different database, not an empty answer.
+        if any(bead_id in found for bead_id in missing):
+            beads = found
+            break
     known = [bead_id for bead_id in missing if bead_id in beads]
 
     if known:
