@@ -4,11 +4,30 @@
 # The cost of the store copy is the settings dialog: `ctrl+p` → Open settings rewrites cli.json,
 # so its edits live in $HOME until the next switch restores this file. Put a lasting change here.
 #
-# A machine-only binding goes in the local flake, and a key set in both tiers is a conflict:
+# ONE place for our bindings: `dotfiles.opencode.keybinds`. Never bind a key in a plugin and never
+# hand-edit cli.json; a machine-only binding goes in the local flake, and a key set in both tiers
+# is a conflict:
 #
 #   dotfiles.opencode.keybinds."theme.switch" = "<leader>z";
 #   dotfiles.opencode.leader = "ctrl+space";
+#
+# Two healthchecks, in the two places that can see the keymap:
+#   - here, at evaluation: no two of our bindings share a key, and none is the bare leader. These
+#     are home-manager `assertions`, which nix-darwin folds into the system's and only the
+#     `system.build.toplevel` derivation checks: building `home-files` alone never runs them;
+#   - in the TUI, at startup and in `/keys`: our bindings against the built-ins and other plugins,
+#     which only the running keymap knows (opencode-showcmd).
 { config, lib, ... }:
+let
+  cfg = config.dotfiles.opencode;
+  keysOf = value: if builtins.isList value then value else [ value ];
+  ours = lib.concatLists (
+    lib.mapAttrsToList (id: value: map (key: { inherit id key; }) (keysOf value)) cfg.keybinds
+  );
+  byKey = lib.groupBy (pair: pair.key) ours;
+  shared = lib.filterAttrs (_: pairs: builtins.length pairs > 1) byKey;
+  describe = key: lib.concatMapStringsSep ", " (pair: pair.id) shared.${key};
+in
 {
   options.dotfiles.opencode = {
     leader = lib.mkOption {
@@ -36,6 +55,18 @@
       "mcp.list" = "<leader>k";
     };
 
+    assertions = [
+      {
+        assertion = shared == { };
+        message = "dotfiles.opencode.keybinds: two commands share one key — "
+          + lib.concatMapStringsSep "; " (key: "${key} → ${describe key}") (lib.attrNames shared);
+      }
+      {
+        assertion = !(lib.any (pair: pair.key == cfg.leader) ours);
+        message = "dotfiles.opencode.keybinds: '${cfg.leader}' is the leader; bind a sequence after it, not the leader alone";
+      }
+    ];
+
     xdg.configFile."opencode/cli.json".text = builtins.toJSON {
       "$schema" = "https://opencode.ai/v2/cli.json";
       tabs = {
@@ -44,8 +75,8 @@
         layout = "horizontal";
         indicators = "status";
       };
-      keybinds = { leader = config.dotfiles.opencode.leader; } // config.dotfiles.opencode.keybinds;
-      leader = { timeout = config.dotfiles.opencode.leaderTimeout; };
+      keybinds = { leader = cfg.leader; } // cfg.keybinds;
+      leader = { timeout = cfg.leaderTimeout; };
     } + "\n";
   };
 }
