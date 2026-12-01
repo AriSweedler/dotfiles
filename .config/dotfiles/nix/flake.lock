@@ -119,11 +119,11 @@
     "tmux-oneshot": {
       "flake": false,
       "locked": {
-        "lastModified": 1794455076,
-        "narHash": "sha256-mdx+uetEIoYNi2SG3rJJs0zBzgDd5NKR1Bqze4gEtZ4=",
+        "lastModified": 1796083448,
+        "narHash": "sha256-IBEyPHgBNkjl2+M19/VP54ciBDyOrS/Rghcdzizh27M=",
         "owner": "AriSweedler",
         "repo": "tmux-oneshot",
-        "rev": "f386422421dd2ed8102260592f8ca785304a8b57",
+        "rev": "1539d257bc1780089484f1942fe4fba98f54d6bd",
         "type": "github"
       },
       "original": {
