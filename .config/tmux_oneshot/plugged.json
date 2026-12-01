@@ -1,11 +1,15 @@
 [
   {
-    "menu": {
-      "name": "plugged",
-      "text": "dashboard of what is plugged in: ports, USB, displays, power (q quits)"
-    },
-    "cmd": "plugged",
-    "key": "alt-p",
-    "window": "plugged"
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "plugged",
+    "exec": ["plugged"],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "dashboard of what is plugged in: ports, USB, displays, power (q quits)",
+        "key": "alt-p",
+        "window": "plugged"
+      }
+    }
   }
 ]

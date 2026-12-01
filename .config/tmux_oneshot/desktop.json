@@ -1,11 +1,15 @@
 [
   {
-    "menu": {
-      "name": "open",
-      "text": "open the clipboard with the one open-* that accepts it"
-    },
-    "key": "ctrl-o",
-    "cmd": "open-any",
-    "autodismiss": true
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "open",
+    "exec": ["open-any"],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "open the clipboard with the one open-* that accepts it",
+        "autodismiss": true,
+        "key": "ctrl-o"
+      }
+    }
   }
 ]

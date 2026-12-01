@@ -1,45 +1,65 @@
 [
   {
-    "menu": {
-      "name": "notifs",
-      "text": "Run `killall NotificationCenter` to restart the notification server"
-    },
-    "cmd": "killall NotificationCenter",
-    "autodismiss": true,
-    "key": "ctrl-n"
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "notifs",
+    "exec": ["killall", "NotificationCenter"],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "Run `killall NotificationCenter` to restart the notification server",
+        "autodismiss": true,
+        "key": "ctrl-n"
+      }
+    }
   },
   {
-    "menu": {
-      "name": "caffeinate",
-      "text": "keep the display awake → window caf"
-    },
-    "cmd": "echo 'Display will not sleep'; caffeinate -d",
-    "window": "caf",
-    "key": "ctrl-k"
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "caffeinate",
+    "exec": ["sh", "-c", "echo 'Display will not sleep'; caffeinate -d"],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "keep the display awake → window caf",
+        "window": "caf",
+        "key": "ctrl-k"
+      }
+    }
   },
   {
-    "menu": {
-      "name": "applepaste",
-      "text": "type the clipboard as keystrokes (AppleScript key codes)"
-    },
-    "cmd": "applepaste \"$(pbpaste)\"",
-    "autodismiss": true,
-    "key": "ctrl-p"
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "applepaste",
+    "exec": ["sh", "-c", "applepaste \"$(pbpaste)\""],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "type the clipboard as keystrokes (AppleScript key codes)",
+        "autodismiss": true,
+        "key": "ctrl-p"
+      }
+    }
   },
   {
-    "menu": {
-      "name": "pbpastelinks",
-      "text": "clipboard rich text → plain text with links inlined as [text](url); shows before/after, esc closes; alias pbl"
-    },
-    "cmd": "pbpastelinks --preview"
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "pbpastelinks",
+    "exec": ["pbpastelinks", "--preview"],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "clipboard rich text → plain text with links inlined as [text](url); shows before/after, esc closes; alias pbl"
+      }
+    }
   },
   {
-    "menu": {
-      "name": "clip hist",
-      "text": "open Raycast's Clipboard History (same as ✦4)"
-    },
-    "cmd": "open raycast://extensions/raycast/clipboard-history/clipboard-history",
-    "autodismiss": true,
-    "key": "alt-4"
+    "$schema": "../cmdson/schema/cmdson.schema.json",
+    "cmdson": "1",
+    "name": "clip hist",
+    "exec": ["open", "raycast://extensions/raycast/clipboard-history/clipboard-history"],
+    "meta": {
+      "tmux-oneshot": {
+        "menuText": "open Raycast's Clipboard History (same as ✦4)",
+        "autodismiss": true,
+        "key": "alt-4"
+      }
+    }
   }
 ]
