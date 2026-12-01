@@ -24,9 +24,13 @@ case "${sub}" in
         --override-input)
           name="$2" ref="$3"
           if [[ "${ref}" == github:*/*/* ]] && jq -e '.nodes' "${lock}" >/dev/null 2>&1; then
-            slug="${ref#github:}"; owner="${slug%%/*}"; rest="${slug#*/}"
+            # ?dir=… is a flakeref query, not part of the rev; and merge, so the dir and narHash the
+            # input already carries survive the pin (as they do on real nix).
+            slug="${ref#github:}"; slug="${slug%%\?*}"
+            owner="${slug%%/*}"; rest="${slug#*/}"
             jq --arg i "${name}" --arg o "${owner}" --arg p "${rest%%/*}" --arg r "${rest##*/}" \
-              '.nodes[$i].locked = {type: "github", owner: $o, repo: $p, rev: $r}' "${lock}" > "${lock}.tmp" &&
+              '.nodes[$i].locked = ((.nodes[$i].locked // {}) + {type: "github", owner: $o, repo: $p, rev: $r})' \
+              "${lock}" > "${lock}.tmp" &&
               mv "${lock}.tmp" "${lock}"
           else
             grep -qxF "${ref}" "${lock}" 2>/dev/null || printf '%s\n' "${ref}" > "${lock}"

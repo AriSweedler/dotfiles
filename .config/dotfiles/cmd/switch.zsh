@@ -154,9 +154,14 @@ switch::remote() {
   rev="$(repo_git shared rev-parse origin/main)" || return 1
   log::info "deploying the shared tier to ${host} | rev='${rev[1,7]}'"
 
-  # 2. Lock the host flake's dotfiles input at that commit; commit and push the lock.
-  local flake="${r[flake]}"
-  run_mut nix flake update dotfiles --refresh --flake "${flake}" || { log::err "nix flake update failed | flake='${flake}'"; return 1; }
+  # 2. Lock the host flake's dotfiles input at that commit; commit and push the lock. Pinned by rev,
+  # never re-resolved: `nix flake update` asks GitHub for the branch, and a rate-limited lookup
+  # falls back to a cached rev, which leaves the lock on an older commit and the deploy refused
+  # (the same trap cmd/push.zsh pins its way out of).
+  local flake="${r[flake]}" ref
+  ref="$(switch::pin_ref "${flake}/flake.lock" "${rev}")" || return 1
+  run_mut nix flake lock --override-input dotfiles "${ref}" "path:${flake}" \
+    || { log::err "pinning the host flake's dotfiles input failed | flake='${flake}' ref='${ref}'"; return 1; }
   if ! is_dry_run; then
     local locked
     locked="$(jq -r '.nodes.dotfiles.locked.rev' "${flake}/flake.lock")"
@@ -205,6 +210,33 @@ switch::remote() {
   else
     log::info "${host} runs the shared tier at ${rev[1,7]}"
   fi
+}
+
+# switch::pin_ref LOCK REV: the host flake's dotfiles input as a flakeref pinned at REV, carrying
+# the ?dir= and submodules the input declares (read from the lock's `original` node, which an
+# override leaves alone). 1 with the reason when the lock is unreadable or the input is not a
+# github flakeref: a lookup is the thing being avoided, and a bare github:<owner>/<repo>/<rev>
+# drops ?dir=, which the dotfiles repo needs because its flake lives at .config/dotfiles/nix.
+switch::pin_ref() {
+  local lock="${1}" rev="${2}" node owner repo dir subs ref query=""
+  if [[ ! -r "${lock}" ]]; then
+    log::err "no host flake lock to read | lock='${lock}'"
+    return 1
+  fi
+  node="$(jq -c '.nodes.dotfiles.original // empty' "${lock}" 2>/dev/null)"
+  if [[ -z "${node}" || "$(jq -r '.type // empty' <<<"${node}")" != github ]]; then
+    log::err "the host flake's dotfiles input is not a github flakeref | lock='${lock}' fix='declare it as github:<owner>/<repo>?dir=.config/dotfiles/nix'"
+    return 1
+  fi
+  owner="$(jq -r '.owner' <<<"${node}")"
+  repo="$(jq -r '.repo' <<<"${node}")"
+  dir="$(jq -r '.dir // empty' <<<"${node}")"
+  subs="$(jq -r '.submodules // false' <<<"${node}")"
+  ref="github:${owner}/${repo}/${rev}"
+  [[ -n "${dir}" ]] && query="dir=${dir}"
+  [[ "${subs}" == true ]] && query="${query:+${query}&}submodules=1"
+  [[ -n "${query}" ]] && ref+="?${query}"
+  printf '%s\n' "${ref}"
 }
 
 # switch::recipe FILE: fill the caller's r from FILE's key=value lines (# comments, blank lines and

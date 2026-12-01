@@ -42,6 +42,7 @@ cut
 base64
 cc
 awk
+sed
 ssh-add
 ssh-agent
 ssh-keygen

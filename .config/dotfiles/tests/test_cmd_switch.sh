@@ -88,7 +88,7 @@ assert_contains "no recipe: names the file" "${ERR}" "${XDG_DATA_HOME}/dotfiles/
 HL="${FIX}/homelab"
 git init -q --bare --initial-branch=main "${FIX}/web.git"
 git clone -q "${FIX}/web.git" "${FIX}/web-seed" 2>/dev/null
-printf '{"nodes":{"dotfiles":{"locked":{"rev":"old"}}}}\n' > "${FIX}/web-seed/flake.lock"
+printf '{"nodes":{"dotfiles":{"original":{"type":"github","owner":"AriSweedler","repo":"dotfiles","dir":".config/dotfiles/nix"},"locked":{"type":"github","owner":"AriSweedler","repo":"dotfiles","dir":".config/dotfiles/nix","rev":"old"}}}}\n' > "${FIX}/web-seed/flake.lock"
 git -C "${FIX}/web-seed" add flake.lock
 git -C "${FIX}/web-seed" -c core.hooksPath=/dev/null commit -q -m "web flake"
 git -C "${FIX}/web-seed" push -q origin HEAD:main
@@ -129,7 +129,8 @@ nm switch --remote web
 assert_eq "dry run: exit 0" 0 "${RC}"
 assert_contains "dry run: the banner says how to run it" "${ERR}" "dotfiles switch --remote web --execute"
 assert_eq "dry run: the banner leads" "!!!!" "$(printf '%s\n' "${ERR}" | head -1 | cut -c1-4)"
-assert_contains "dry run: prints the lock update" "${ERR}" "nix flake update dotfiles --refresh --flake ${FLAKE_WEB}"
+assert_contains "dry run: prints the pinned ref" "${ERR}" "nix flake lock --override-input dotfiles github:AriSweedler/dotfiles/${PUSHED}?dir=.config/dotfiles/nix"
+assert_not_contains "dry run: never re-resolves the branch" "${ERR}" "flake update"
 assert_contains "dry run: prints the deploy" "${ERR}" "touch deployed"
 assert_contains "dry run: prints the ssh" "${ERR}" "me@192.0.2.10"
 assert_contains "dry run: ends with the reminder" "${ERR}" "that was a dry run"
@@ -162,10 +163,23 @@ assert_eq "again: exit 0" 0 "${RC}"
 assert_contains "again: says the lock is current" "${ERR}" "already locks this commit"
 assert_eq "again: no new pointer commit" "${HL_HEAD}" "$(git -C "${HL}" rev-parse HEAD)"
 
-# A lock that misses the pushed commit (nix's cached ref) stops before any commit.
+assert_eq "execute: the lock keeps the input's dir" ".config/dotfiles/nix" "$(jq -r .nodes.dotfiles.locked.dir "${FLAKE_WEB}/flake.lock")"
+
+# A lock sitting on an older rev is moved to the pushed one without a branch lookup, so a
+# rate-limited GitHub (which is what NIX_SHIM_UPDATE_REV stands in for) cannot strand it.
+jq '.nodes.dotfiles.locked.rev = "old"' "${FLAKE_WEB}/flake.lock" > "${FLAKE_WEB}/flake.lock.tmp" &&
+  mv "${FLAKE_WEB}/flake.lock.tmp" "${FLAKE_WEB}/flake.lock"
 NIX_SHIM_UPDATE_REV=0000000 nm switch --remote web --execute
-assert_eq "stale lock: exit 1" 1 "${RC}"
-assert_contains "stale lock: says so" "${ERR}" "did not land on the pushed commit"
+assert_eq "stale lock: exit 0" 0 "${RC}"
+assert_eq "stale lock: the pin still lands on the pushed commit" "${PUSHED}" "$(jq -r .nodes.dotfiles.locked.rev "${FLAKE_WEB}/flake.lock")"
+assert_not_contains "stale lock: no branch lookup" "$(shim_log nix)" "flake update"
+
+# An input that is not a github flakeref is refused before anything is written.
+jq '.nodes.dotfiles.original = {type: "path"}' "${FLAKE_WEB}/flake.lock" > "${FLAKE_WEB}/flake.lock.tmp" &&
+  mv "${FLAKE_WEB}/flake.lock.tmp" "${FLAKE_WEB}/flake.lock"
+nm switch --remote web --execute
+assert_eq "not a github input: exit 1" 1 "${RC}"
+assert_contains "not a github input: names the fix" "${ERR}" "is not a github flakeref"
 git -C "${FLAKE_WEB}" checkout -q -- flake.lock
 unset NIX_SHIM_UPDATE_REV
 
