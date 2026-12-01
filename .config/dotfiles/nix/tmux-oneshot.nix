@@ -10,6 +10,11 @@
 # An entry's name is its menu.name, else its cmd. `order` sorts the menu (shared entries count
 # from 0, local ones default to 1000) and is dropped from the file. Two entries with one direct
 # key fail the build. The generated tier (vi_/ and other shell plugins) stays at run time.
+#
+# A file is either a JSON list of entries or a list holding cmdson documents (elements with a
+# "cmdson" key, see ~/.config/cmdson). A plain list is merged into entries.json; a file with a
+# document is placed beside it and tmux-oneshot projects it at run time, so this module never
+# reimplements that projection.
 { config, lib, pkgs, src, ... }:
 let
   cfg = config.programs.tmuxOneshot;
@@ -28,6 +33,20 @@ let
   };
   forThisPlatform = n: platformFiles.${n} or true;
   nameOf = e: e.menu.name or e.cmd;
+  # A shared file is either a JSON list of entries (merged into entries.json here) or a list
+  # holding cmdson documents, elements with a "cmdson" key that tmux-oneshot projects at run
+  # time. Such a file is placed beside entries.json instead of being merged, so the projection
+  # stays in the loader and not in a second implementation here, and "entries.json" sorts
+  # before it, so menu order holds. One file cannot be split in two, so a single cmdson element
+  # sends the whole file to the loader, which handles plain and cmdson elements alike.
+  isCmdson = p: let v = lib.importJSON p; in
+    lib.isList v && lib.any (e: lib.isAttrs e && (e ? cmdson)) v;
+  listsOf = files: lib.filter (p: !isCmdson p) files;
+  docsOf = files: lib.filter isCmdson files;
+  sharedLists = listsOf sharedFiles;
+  sharedDocs = docsOf sharedFiles;
+  # A local flake's files take the same two shapes.
+  localDocs = docsOf cfg.files;
   # A list of entries as name → entry, each carrying its position from `base` on.
   fromList = base: list: lib.listToAttrs (lib.imap0
     (i: e: lib.nameValuePair (nameOf e) ({ order = base + i; } // e)) list);
@@ -63,8 +82,8 @@ in
 
   config = {
     programs.tmuxOneshot.entries = lib.mkMerge [
-      (lib.mapAttrs (_: lib.mkDefault) (fromList 0 (lib.concatMap lib.importJSON sharedFiles)))
-      (fromList 1000 (lib.concatMap lib.importJSON cfg.files))
+      (lib.mapAttrs (_: lib.mkDefault) (fromList 0 (lib.concatMap lib.importJSON sharedLists)))
+      (fromList 1000 (lib.concatMap lib.importJSON (listsOf cfg.files)))
     ];
 
     assertions = [{
@@ -72,7 +91,13 @@ in
       message = "tmux-oneshot: direct key used by more than one entry: ${lib.concatStringsSep ", " duplicateKeys}";
     }];
 
-    xdg.configFile."tmux_oneshot/entries.json".source =
-      (pkgs.formats.json { }).generate "tmux-oneshot-entries.json" entries;
+    xdg.configFile = (lib.listToAttrs (map
+      (p: lib.nameValuePair
+        "tmux_oneshot/${builtins.unsafeDiscardStringContext (baseNameOf p)}"
+        { source = p; })
+      (sharedDocs ++ localDocs))) // {
+      "tmux_oneshot/entries.json".source =
+        (pkgs.formats.json { }).generate "tmux-oneshot-entries.json" entries;
+    };
   };
 }
