@@ -18,7 +18,7 @@ let
 in
 {
   # Tools configured as modules rather than linked files: their config is in the store.
-  imports = [ ./ari-bins.nix ./chrome-exoskeleton.nix ./claude-skills.nix ./dotfiles-jobs.nix ./gh.nix ./git.nix ./karabiner.nix ./ldf.nix ./machine.nix ./nvim.nix ./open-any.nix ./opencode.nix ./starship.nix ./tmux.nix ./raycast-snippets.nix ./tmux-oneshot.nix ./tmuxinator.nix ./zsh-plugins.nix ];
+  imports = [ ./ari-bins.nix ./chrome-exoskeleton.nix ./claude-skills.nix ./dotfiles-jobs.nix ./gh.nix ./git.nix ./karabiner.nix ./ldf.nix ./machine.nix ./monitorcontrol.nix ./nvim.nix ./open-any.nix ./opencode.nix ./starship.nix ./tmux.nix ./raycast-snippets.nix ./tmux-oneshot.nix ./tmuxinator.nix ./zsh-plugins.nix ];
 
   home.stateVersion = "26.05";
 
@@ -73,9 +73,7 @@ in
     # A Mac only; a Linux machine (a NixOS server importing this module) gets the list above.
     mas # Mac App Store from the terminal: mas install 497799835 is Xcode (alttab builds with it)
     terminal-notifier # the Claude Code notification hook and git-health
-
-    # Apps: home-manager copies them into ~/Applications/Home Manager Apps
-    monitorcontrol # brightness and volume keys for external displays
+    # MonitorControl: monitorcontrol.nix (its own pinned version, and its self-updater kept off)
   ]) ++ lib.optionals (!pkgs.stdenv.hostPlatform.isDarwin) [
     # Off a Mac: pbcopy, pbpaste, clip-hist and xclip, for a machine with no system clipboard
     ari.linux-clipboard
