@@ -65,7 +65,7 @@ function _t_rc() {
 function _mock() { print -r -- "$1" | tmux::_slice_history "$2" "$3" "$4" }
 
 # ---------------------------------------------------------------------------
-# Mock data: 4 commands, 1-line prompt, already reversed (as if after tail -r)
+# Mock data: 4 commands, 1-line prompt, already reversed (as if after tmux::_reverse)
 #
 # In the reversed stream, output appears BEFORE its prompt line:
 #   "four"           ← output of cmd4
@@ -358,7 +358,7 @@ four"
 # Helper: run the full reverse→slice→reverse pipeline on raw scrollback
 function _e2e() {
   local scrollback="$1" from="$2" to="$3" re="${4:-❯}"
-  print -r -- "$scrollback" | tail -r | tmux::_slice_history "$from" "$to" "$re" | tail -r
+  print -r -- "$scrollback" | tmux::_reverse | tmux::_slice_history "$from" "$to" "$re" | tmux::_reverse
 }
 
 # Most recent command (index 1 in the reversed stream)

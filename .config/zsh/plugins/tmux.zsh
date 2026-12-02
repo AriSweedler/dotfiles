@@ -41,13 +41,13 @@ function tmux::cap_all() {
   local capture_dir="${TMUX_CAPTURE_DIR:-$HOME/Desktop}"
 
   if [[ "$arg" == "-" ]]; then
-    tmux capture-pane -p -J -S - | pbcopy
+    tmux capture-pane -t "$TMUX_PANE" -p -J -S - | pbcopy
     log::info "Captured scrollback buffer to clipboard"
   else
     # Use absolute path as-is, otherwise put in capture_dir
     local dest
     [[ "$arg" == /* ]] && dest="$arg" || dest="${capture_dir}/${arg}"
-    tmux capture-pane -p -J -S - > "${dest}"
+    tmux capture-pane -t "$TMUX_PANE" -p -J -S - > "${dest}"
     log::info "Captured scrollback buffer to file | file='${c_grey}${dest}${c_rst}'"
   fi
 }
@@ -66,7 +66,7 @@ function tmux::_slice_history() {
   local prompt_re="${3:-❮|❯}"
   local extra_lines=$(($(tmux::_prompt_line_count) - 1))
 
-  # After the reversal (tail -r), structure is: output, prompt, [extra lines], blank, (repeat)
+  # After the reversal (tmux::_reverse), structure is: output, prompt, [extra lines], blank, (repeat)
   # Print all commands whose prompt_count falls within [from, to] inclusive
   local output
   output=$(cat | awk -v re="$prompt_re" -v from="$from" -v to="$to" -v skip_count="$extra_lines" '
@@ -148,10 +148,11 @@ function tmux::cap() {
   local slice_from=$((from + 1))
   local slice_to=$((to + 1))
 
-  tmux capture-pane -p -J -S - \
-    | tail -r \
+  # -t: without it tmux reads the session's active pane, not the caller's.
+  tmux capture-pane -t "$TMUX_PANE" -p -J -S - \
+    | tmux::_reverse \
     | tmux::_slice_history "$slice_from" "$slice_to" "$prompt_re" \
-    | tail -r \
+    | tmux::_reverse \
     | pbcopy
 
   local label
@@ -171,6 +172,15 @@ function tmux::cap() {
     }
     pbpaste > "${tmp_file}"
     less "${tmp_file}"
+  fi
+}
+
+# Print stdin's lines last-first: `tail -r` is BSD-only, GNU systems have `tac`.
+function tmux::_reverse() {
+  if (( $+commands[tac] )); then
+    tac "$@"
+  else
+    tail -r "$@"
   fi
 }
 

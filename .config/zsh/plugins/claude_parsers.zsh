@@ -205,9 +205,12 @@ function claude_parser__pr_from_session__1_0_0() {
 
   # Reverse-walk + grep -m1: stops at the most recent pr-link record
   # regardless of file size. `|| true` swallows the SIGPIPE that grep -m1
-  # forces on tail -r under `set -o pipefail`.
+  # forces on the reverser under `set -o pipefail`. `tail -r` is BSD-only;
+  # GNU systems have `tac`.
+  local reverse=(tail -r)
+  (( $+commands[tac] )) && reverse=(tac)
   local pr
-  pr="$(tail -r "${jsonl}" 2>/dev/null \
+  pr="$("${reverse[@]}" "${jsonl}" 2>/dev/null \
     | grep -m1 '"type":"pr-link"' \
     | jq -r '.prNumber // empty' 2>/dev/null || true)"
   if [[ -z "${pr}" ]]; then
