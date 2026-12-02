@@ -14,13 +14,6 @@ export const shortcuts = [
       map('n', 'Hyper').to(karabiner_script("notif-click", { logKeep: 50 })),
     ]),
 
-  rule('Hyper+3 → scratch hook: run /tmp/karabiner-hyper-3 when it exists')
-    .manipulators([
-      // A key for whatever script the task at hand needs, with no bake: link or write an
-      // executable at that path. Nothing happens while the path is missing.
-      map('3', 'Hyper').to({ shell_command: '[ -x /tmp/karabiner-hyper-3 ] && exec /tmp/karabiner-hyper-3' }),
-    ]),
-
   rule('Hyper+O → oneshot picker (tmux popup on the active client; Terminal window without tmux)')
     .manipulators([
       // Terminal comes forward natively — no shell, dispatched the instant the key goes
