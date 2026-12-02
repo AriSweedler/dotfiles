@@ -2732,6 +2732,30 @@
             ]
           },
           {
+            "description": "Hyper+3 → scratch hook: run /tmp/karabiner-hyper-3 when it exists",
+            "manipulators": [
+              {
+                "from": {
+                  "key_code": "3",
+                  "modifiers": {
+                    "mandatory": [
+                      "command",
+                      "option",
+                      "control",
+                      "shift"
+                    ]
+                  }
+                },
+                "to": [
+                  {
+                    "shell_command": "[ -x /tmp/karabiner-hyper-3 ] && exec /tmp/karabiner-hyper-3"
+                  }
+                ],
+                "type": "basic"
+              }
+            ]
+          },
+          {
             "description": "Hyper+O → oneshot picker (tmux popup on the active client; Terminal window without tmux)",
             "manipulators": [
               {
