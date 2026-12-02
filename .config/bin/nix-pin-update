@@ -1,10 +1,13 @@
 #!/usr/bin/env zsh
-# nix-pin-update: move a JSON pin file to what a flake attribute says upstream.
+# nix-pin-update: move a JSON pin file to what upstream says now: a flake attribute, or a GitHub repo's
+# latest release.
 #
 # A pin file is a JSON object a Nix module reads with builtins.fromJSON (a version, a url, a hash), so a
-# package's version has one owner and moves without an edit to Nix code. Each --field names one key of
-# the file and the attribute path, under --from, whose value it takes. Nothing here knows any package:
-# the caller says which file, which attribute and which fields. A dry run unless --execute.
+# package's version has one owner and moves without an edit to Nix code. With --from, each --field names
+# one key of the file and the attribute path whose value it takes. With --github, the release's tag
+# gives version, --url's template gives url, and the downloaded asset gives hash; that is for an app
+# whose nixpkgs package lags its upstream. Nothing here knows any package: the caller says which file
+# and which source. A dry run unless --execute.
 set -euo pipefail
 
 readonly SCRIPT_PATH="${0:a}"
@@ -18,18 +21,24 @@ source "${ARI_ZSHLIB:-${HOME}/.claude/skills/ari-skill-shellscripts/lib}/dry_run
 
 help() {
   cat <<EOF
-${c_green}nix-pin-update${c_rst} — move a JSON pin file to what a flake attribute says upstream
+${c_green}nix-pin-update${c_rst} — move a JSON pin file to what upstream says now
 
 ${c_bold}Usage:${c_rst}
   nix-pin-update --pin FILE --from INSTALLABLE --field KEY=ATTR [--field KEY=ATTR]...
                  [--commit] [--push] [--execute]
+  nix-pin-update --pin FILE --github OWNER/REPO --url TEMPLATE [--commit] [--push] [--execute]
 
 ${c_bold}Options:${c_rst}
-  --pin FILE          The JSON object to move; every --field KEY must already be in it
+  --pin FILE          The JSON object to move; every key it sets must already be in it
   --from INSTALLABLE  The upstream package, as a flake attribute, e.g.
                       github:NixOS/nixpkgs/nixpkgs-unstable#legacyPackages.aarch64-darwin.google-chrome
   --field KEY=ATTR    Set KEY to the string at INSTALLABLE.ATTR (nix eval --raw); repeat per key,
                       e.g. --field version=version --field url=src.url --field hash=src.outputHash
+  --github OWNER/REPO Instead of --from: the repo's latest release (not a prerelease) sets the pin's
+                      version (the tag, less a leading v), url and hash (sha256 SRI of the asset)
+  --url TEMPLATE      With --github: the asset's url, {version} and {tag} filled in, e.g.
+                      https://github.com/O/R/releases/download/v{version}/App.{version}.dmg
+                      The asset is downloaded only when version or url moved; else the hash stays
   --commit            Commit the moved file, and only it, in the git repo that holds it
   --push              With --commit: push that repo; a failed push is a warning, the commit stands
   --execute           Write, commit and push; without it, a dry run that changes nothing
@@ -63,13 +72,73 @@ ensure_nix_on_path() {
 check_prerequisites() {
   local -a missing=()
   local tool
-  for tool in nix jq git; do
+  for tool in nix jq git curl; do
     command -v "${tool}" > /dev/null || missing+=("${tool}")
   done
   if (( ${#missing} > 0 )); then
     log::err "Missing tools | missing='${(j:, :)missing}'"
     return 1
   fi
+}
+
+#######################################
+# Print the pin as the latest GitHub release says it: version, url and hash. The asset is downloaded
+# to hash it only when version or url moved; else the old hash is kept.
+# Arguments: repo (OWNER/REPO), url template, old JSON
+# Returns: 1 when the API, the asset or the hash fails
+#######################################
+github_pin() {
+  local repo="${1}" template="${2}" old_json="${3}"
+  local api="https://api.github.com/repos/${repo}/releases/latest" tag
+  tag="$(curl -fsSL --max-time 30 -H 'Accept: application/vnd.github+json' "${api}" | jq -r '.tag_name // empty')" || tag=""
+  if [[ -z "${tag}" ]]; then
+    log::err "No tag_name in the latest-release answer | url='${api}'"
+    return 1
+  fi
+  local version="${tag#v}" url="${template}"
+  url="${url//\{version\}/${version}}"
+  url="${url//\{tag\}/${tag}}"
+  local hash
+  hash="$(jq -r --arg v "${version}" --arg u "${url}" \
+    'if .version == $v and .url == $u then .hash else empty end' <<< "${old_json}")"
+  if [[ -z "${hash}" ]]; then
+    log::info "Hashing the release asset | tag='${tag}' url='${url}'"
+    hash="$(nix store prefetch-file --json "${url}" | jq -r '.hash // empty')" || hash=""
+    if [[ -z "${hash}" ]]; then
+      log::err "Could not download or hash the asset; is the template right? | url='${url}'"
+      return 1
+    fi
+  fi
+  jq -c --arg v "${version}" --arg u "${url}" --arg h "${hash}" \
+    '.version = $v | .url = $u | .hash = $h' <<< "${old_json}"
+}
+
+#######################################
+# Print the pin with each --field set from the flake attribute it names.
+# Arguments: installable, old JSON, then KEY=ATTR fields
+# Returns: 1 when upstream does not answer or gives an empty value
+#######################################
+flake_pin() {
+  local from="${1}" new_json="${2}"
+  shift 2
+  local field key attr value
+  local -a refresh=(--refresh)
+  for field in "$@"; do
+    key="${field%%=*}"
+    attr="${field#*=}"
+    # the first read asks upstream again; the rest are of the same commit
+    value="$(nix eval "${refresh[@]}" --raw "${from}.${attr}")" || {
+      log::err "Upstream did not answer for a field | from='${from}' attr='${attr}'"
+      return 1
+    }
+    refresh=()
+    if [[ -z "${value}" ]]; then
+      log::err "Upstream gave an empty value | from='${from}' attr='${attr}'"
+      return 1
+    fi
+    new_json="$(jq -c --arg key "${key}" --arg value "${value}" '.[$key] = $value' <<< "${new_json}")"
+  done
+  print -r -- "${new_json}"
 }
 
 #######################################
@@ -113,7 +182,7 @@ commit_pin() {
 
 main() {
   local -a args=("${@}")
-  local execute=false dry_run=false commit=false push=false pin="" from=""
+  local execute=false dry_run=false commit=false push=false pin="" from="" github="" template=""
   local -a fields=()
   while (( $# > 0 )); do
     case "${1}" in
@@ -121,6 +190,8 @@ main() {
       --pin) pin="${2:?--pin requires a value}"; shift 2 ;;
       --from) from="${2:?--from requires a value}"; shift 2 ;;
       --field) fields+=("${2:?--field requires a value}"); shift 2 ;;
+      --github) github="${2:?--github requires a value}"; shift 2 ;;
+      --url) template="${2:?--url requires a value}"; shift 2 ;;
       --commit) commit=true; shift ;;
       --push) push=true; shift ;;
       --execute) execute=true; shift ;;
@@ -135,8 +206,22 @@ main() {
   local label="${file:t:r}"
 
   # validate
-  if [[ -z "${pin}" || -z "${from}" || ${#fields} -eq 0 ]]; then
-    log::err "--pin, --from and at least one --field are required | pin='${pin}' from='${from}' fields='${#fields}'"
+  if [[ -z "${pin}" ]]; then
+    log::err "--pin is required"
+    return 2
+  fi
+  if [[ -n "${github}" ]]; then
+    if [[ -n "${from}" || ${#fields} -gt 0 || -z "${template}" ]]; then
+      log::err "--github takes --url and neither --from nor --field | from='${from}' fields='${#fields}' url='${template}'"
+      return 2
+    fi
+    if [[ "${github}" != */* || "${template}" != *'{version}'* && "${template}" != *'{tag}'* ]]; then
+      log::err "--github is OWNER/REPO and --url names {version} or {tag} | github='${github}' url='${template}'"
+      return 2
+    fi
+    fields=(version=- url=- hash=-)
+  elif [[ -z "${from}" || ${#fields} -eq 0 || -n "${template}" ]]; then
+    log::err "--from takes at least one --field and no --url | from='${from}' fields='${#fields}' url='${template}'"
     return 2
   fi
   if [[ "${push}" == true && "${commit}" != true ]]; then
@@ -165,25 +250,18 @@ main() {
   done
 
   # logic
-  local new_json="${old_json}" value
-  local -a changed=() refresh=(--refresh)
+  local new_json
+  if [[ -n "${github}" ]]; then
+    new_json="$(github_pin "${github}" "${template}" "${old_json}")"
+  else
+    new_json="$(flake_pin "${from}" "${old_json}" "${fields[@]}")"
+  fi
+  local -a changed=()
   for field in "${fields[@]}"; do
     key="${field%%=*}"
-    attr="${field#*=}"
-    # the first read asks upstream again; the rest are of the same commit
-    value="$(nix eval "${refresh[@]}" --raw "${from}.${attr}")" || {
-      log::err "Upstream did not answer for a field | from='${from}' attr='${attr}'"
-      return 1
-    }
-    refresh=()
-    if [[ -z "${value}" ]]; then
-      log::err "Upstream gave an empty value | from='${from}' attr='${attr}'"
-      return 1
-    fi
-    if [[ "$(jq -r --arg key "${key}" '.[$key]' <<< "${old_json}")" != "${value}" ]]; then
+    if [[ "$(jq -r --arg key "${key}" '.[$key]' <<< "${old_json}")" != "$(jq -r --arg key "${key}" '.[$key]' <<< "${new_json}")" ]]; then
       changed+=("${key}")
     fi
-    new_json="$(jq -c --arg key "${key}" --arg value "${value}" '.[$key] = $value' <<< "${new_json}")"
   done
 
   local changed_fields="${(j:,:)changed}"
