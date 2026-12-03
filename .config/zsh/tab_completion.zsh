@@ -35,7 +35,7 @@ compinit
 fpath=("$ZDOTDIR/functions" $fpath)
 while IFS= read -r fxn; do
   autoload -z "$fxn"
-done < <(find "${ZDOTDIR}/functions" -type f -exec basename {} \;)
+done < <(find -L "${ZDOTDIR}/functions" -type f -exec basename {} \;)
 
 fpath=("$ZDOTDIR/completions" $fpath)
 while IFS= read -r comp_fxn; do
@@ -45,7 +45,7 @@ while IFS= read -r comp_fxn; do
     continue
   fi
   compdef "$comp_fxn" "${comp_fxn#_}"
-done < <(find "${ZDOTDIR}/completions" -type f -exec basename {} \;)
+done < <(find -L "${ZDOTDIR}/completions" -type f -exec basename {} \;)
 
 # 6) Register my autoloadable functions and completions (local)
 local_functions="$XDG_DATA_HOME/zsh/functions"
@@ -53,7 +53,7 @@ if [ -d "${local_functions}" ]; then
   fpath=("${local_functions}" $fpath)
   while IFS= read -r fxn; do
     autoload -z "$fxn"
-  done < <(find "${local_functions}" -type f -exec basename {} \;)
+  done < <(find -L "${local_functions}" -type f -exec basename {} \;)
 fi
 
 local_completions="$XDG_DATA_HOME/zsh/completions"
@@ -62,7 +62,7 @@ if [ -d "${local_completions}" ]; then
   while IFS= read -r comp_fxn; do
     autoload -z "$comp_fxn"
     compdef "$comp_fxn" "${comp_fxn#_}"
-  done < <(find "${local_completions}" -type f -exec basename {} \;)
+  done < <(find -L "${local_completions}" -type f -exec basename {} \;)
 fi
 
 # Configure tab completions
