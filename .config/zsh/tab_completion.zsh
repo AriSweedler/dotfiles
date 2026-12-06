@@ -65,8 +65,50 @@ if [ -d "${local_completions}" ]; then
   done < <(find -L "${local_completions}" -type f -exec basename {} \;)
 fi
 
+# 7) Complete ~/.ssh/config hosts for ssh, scp, sftp and rsync
+#
+# Stock _ssh_hosts offers ~/.ssh/config hosts only when known_hosts and
+# /etc/hosts have no match, so co2.local hid co2.43diamond. The hosts style
+# replaces _hosts' list, so this one rebuilds it with the config hosts first.
+_ari_ssh_completion_hosts() {
+  setopt local_options extended_glob
+  local -aU hosts
+  local -a queue=(~/.ssh/config(N)) match mbegin mend
+  local f key rest p
+
+  while (( $#queue )); do
+    f=$queue[1]; shift queue
+    [[ -r $f ]] || continue
+    while IFS=$'=\t ' read -r key rest; do
+      case $key in
+        ((#i)include)
+          for p in ${(z)rest}; do
+            p=${p/#\~/$HOME}
+            [[ $p == /* ]] || p=$HOME/.ssh/$p
+            queue+=( ${~p}(N) )
+          done ;;
+        ((#i)host)
+          hosts+=( ${${(z)rest}:#*[*?!%]*} ) ;;
+      esac
+    done < $f
+  done
+
+  for f in /etc/ssh/ssh_known_hosts ~/.ssh/known_hosts; do
+    [[ -r $f ]] || continue
+    for p in ${(s:,:)${(j:,:)${${(f)"$(<$f)"}%%[ |#]*}}}; do
+      [[ $p == (#b)\[(*)\]:<-> ]] && p=$match[1]
+      [[ -z $p || $p == *[*?]* || $p == <->.<->.<->.<-> || $p == [0-9a-f:]## ]] && continue
+      hosts+=( $p )
+    done
+  done
+
+  [[ -r /etc/hosts ]] && hosts+=( ${=${${${(f)"$(</etc/hosts)"}%%\#*}##[[:blank:]]#[^[:blank:]]##}} )
+  reply=( $hosts )
+}
+zstyle -e ':completion:*:(ssh|scp|sftp|rsync):*' hosts '_ari_ssh_completion_hosts'
+
 # Configure tab completions
-setopt MENU_COMPLETE    # Immediately insert first match, TAB cycles
+setopt MENU_COMPLETE   # Immediately insert first match, TAB cycles
 setopt AUTO_MENU        # Show menu on second TAB
 unsetopt BEEP           # No bell
 
