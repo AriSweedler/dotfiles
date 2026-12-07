@@ -1,4 +1,4 @@
 # astound: the monthly internet bill. The flow lives in the ari-astound Claude skill
 # (local tier, ~/.local/share/claude-skills/ari-astound): this is the shell name for its terminal form, gum prompts
-# and the clipboard. `astound` is a dry run of the filing; `astound --execute` moves the invoice.
+# and the clipboard. `astound` previews the filing and moves the invoice on "File it"; `--dry-run` only previews.
 zsh "${HOME}/.claude/skills/ari-astound/bin/astound" "$@"
