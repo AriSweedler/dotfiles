@@ -1,8 +1,8 @@
 #compdef dotfiles
 # _dotfiles: tab completion for dotfiles. COMPILED by 'dotfiles completion write' from the verb
 # declarations (cmd/*.zsh), the kinds (cmd/kinds.zsh) and the flags before the verb
-# (lib/dispatch.zsh); never edited. Change a declaration, then write it again; the dotfiles_docs
-# step fails while this file is not what the declarations compile to.
+# (lib/dispatch.zsh); never edited. Change a declaration, then write it again; the test_steps_docs
+# suite fails while this file is not what the declarations compile to.
 
 # --- The tables. A node is one command, the words after dotfiles; '-' is before any verb. ---
 # node → how its last word is reached: word (typed), flag (an edit only --edit reaches)

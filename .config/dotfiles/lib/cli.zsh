@@ -11,8 +11,8 @@ typeset -g CLI_KINDS_CATALOG=cmd/kinds.zsh
 typeset -ga CLI_COMPLETION_HEADER=(
   "# _dotfiles: tab completion for dotfiles. COMPILED by 'dotfiles completion write' from the verb"
   "# declarations (cmd/*.zsh), the kinds (cmd/kinds.zsh) and the flags before the verb"
-  "# (lib/dispatch.zsh); never edited. Change a declaration, then write it again; the dotfiles_docs"
-  "# step fails while this file is not what the declarations compile to."
+  "# (lib/dispatch.zsh); never edited. Change a declaration, then write it again; the test_steps_docs"
+  "# suite fails while this file is not what the declarations compile to."
 )
 source "${${(%):-%x}:A:h:h:h}/zsh/lib/cli/cli.zsh"
 

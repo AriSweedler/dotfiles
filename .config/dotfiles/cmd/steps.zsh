@@ -17,7 +17,7 @@ The watches name the repo paths a pull maps to the step.
 
 The docs column is ok, or what the step lacks: its line 1 (header), a
 --desc, an --apply exactly when it has an apply, its watches. A step that
-lacks one fails the dotfiles_docs step.
+lacks one fails the test_steps_docs suite.
 
 'steps edit NAME' opens steps/NAME.zsh in \$EDITOR, vi when unset, as a
 draft. On save the draft is checked: zsh -n; then, in a fresh zsh -f with
@@ -42,6 +42,81 @@ verb::section steps 'Exit codes (edit)' <<'EOF'
 EOF
 
 steps::edit() { need_lib "${ARI_DOTFILES_CMD}/steps/edit.zsh" || return 3; steps_edit "$@"; }
+
+# The documentation rule for the whole program, which tests/test_steps_docs.sh holds the checkout
+# to: every step documented (steps::doc_gaps), every verb's help and the top-level one (a
+# synopsis, Usage, every flag the parsers accept: help::verb_gap, cmd/help.zsh), and the
+# declarations as data (the linter has no finding, zsh/lib/cli/spec.zsh, and _dotfiles is what
+# they compile to, cmd/completion.zsh). Each rule is a docs::rule::<name>, run in DOCS_RULES order;
+# it appends one '<unit>: <what it lacks>' per undocumented unit to the caller's `gaps`, the
+# command that fixes it to `fixes`, and what it looked at to `units`.
+typeset -ga DOCS_RULES=(steps help spec)
+
+docs::rule::steps() {
+  local name
+  if ! steps::load "${ARI_DOTFILES_STEPS}" 2>/dev/null; then
+    gaps+=("steps: the registry does not load"); fixes+=("${CLI_NAME} steps")
+    return 0
+  fi
+  units+=("${#STEPS} steps")
+  for name in "${STEPS[@]}"; do
+    [[ -n "${STEP_UNDOCUMENTED[${name}]:-}" ]] || continue
+    gaps+=("${name}: ${STEP_UNDOCUMENTED[${name}]}")
+    fixes+=("${CLI_NAME} steps edit ${name}")
+  done
+}
+
+docs::rule::help() {
+  local verb REPLY f
+  local -a reply verbs
+  need_lib "${ARI_DOTFILES_CMD}/help.zsh" || return 3
+  # The declarations (verb::define …) live at the top of each cmd file; sourcing one only declares.
+  for f in "${ARI_DOTFILES_CMD}"/*.zsh(N); do source "${f}" || return 3; done
+  help::top_gap
+  if [[ -n "${REPLY}" ]]; then gaps+=("${CLI_NAME} --help: ${REPLY}"); fixes+=("${CLI_NAME} help --edit"); fi
+  help::verb_names
+  verbs=("${reply[@]}")
+  for verb in "${verbs[@]}"; do
+    help::verb_gap "${verb}"
+    [[ -n "${REPLY}" ]] || continue
+    gaps+=("${CLI_NAME} ${verb} --help: ${REPLY}")
+    fixes+=("${CLI_NAME} help --edit ${verb}")
+  done
+  units+=("$(( ${#verbs} + 1 )) helps")
+}
+
+# A checkout that keeps no completions directory has no copy to hold to the declarations.
+docs::rule::spec() {
+  local finding f REPLY text
+  local -a reply
+  if (( ! ${#NODES} )); then for f in "${ARI_DOTFILES_CMD}"/*.zsh(N); do source "${f}" || return 3; done; fi
+  spec::lint
+  units+=("${#NODES} commands" "${#FLAGS} flags" "${#KINDS} kinds")
+  for finding in "${reply[@]}"; do gaps+=("${finding}"); fixes+=("${CLI_NAME} completion lint"); done
+  (( ${#reply} == 0 )) || return 0
+  spec::completion_file
+  [[ -d "${REPLY:h}" ]] || return 0
+  cli::load_emit || return 3
+  text="$(completion::emit)"
+  [[ -r "${REPLY}" && "$(<"${REPLY}")" == "${text}" ]] && return 0
+  gaps+=("${REPLY:t}: not what the declarations compile to"); fixes+=("${CLI_NAME} completion write")
+}
+
+#######################################
+# Every rule, in order. Outputs: one '<gap><TAB><fix>' line per undocumented unit, or with none
+# one 'documented: <what it looked at>' line.
+# Returns: 0 documented, 1 a gap, 3 a rule could not run
+#######################################
+docs::gaps() {
+  local rule i
+  local -a gaps=() fixes=() units=()
+  for rule in "${DOCS_RULES[@]}"; do "docs::rule::${rule}" || return 3; done
+  if (( ${#gaps} )); then
+    for i in {1..${#gaps}}; do print -r -- "${gaps[i]}"$'\t'"${fixes[i]}"; done
+    return 1
+  fi
+  print -r -- "documented: ${(j:, :)units}"
+}
 
 cmd_steps() {
   local -A opts; local -a args

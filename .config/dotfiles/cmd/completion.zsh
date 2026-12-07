@@ -18,7 +18,7 @@ Without a subcommand: print the function. A declaration with a gap (a
 value that names no kind, a flag with no --for in a verb with subcommands,
 a Usage form with a flag or kind nothing declares, a flag main() parses
 and nothing declares) is a finding; with any, nothing is printed, exit 1.
-The dotfiles_docs step fails on a finding and on a stale _dotfiles.
+The test_steps_docs suite fails on a finding and on a stale _dotfiles.
 EOF_ABOUT
 verb::sub completion lint 'the linter alone: one line per finding, exit 1 on any; nothing printed and exit 0 when clean'
 verb::sub completion write 'compile, and write the function to zsh/completions/_dotfiles of this checkout (committed; live after dotfiles switch)'

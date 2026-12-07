@@ -1,6 +1,6 @@
 # dotfiles/cmd/help.zsh — `dotfiles help [VERB]`: the top-level help, or one verb's; `help edit`
-# opens one in $EDITOR. Also the help documentation rule (help::doc_gap), which the dotfiles_docs
-# step runs over every verb and `help --edit` runs over its draft.
+# opens one in $EDITOR. Also the help documentation rule (help::doc_gap), which the
+# test_steps_docs suite runs over every verb and `help --edit` runs over its draft.
 
 verb::define help "the verbs, or one verb's help"
 verb::usage help 'help' 'help VERB'
@@ -20,7 +20,7 @@ parses a flag outside verb::parse. A verb still written as a help_VERB
 heredoc names every flag its parsers accept, under a one-line synopsis and
 a Usage section. The top-level help is help() in lib/dispatch.zsh, held to
 the same rule for the flags main() takes. A help that breaks the rule fails
-the dotfiles_docs step.
+the test_steps_docs suite.
 EOF
 verb::arg help '[VERB]'
 verb::arg help --for edit '[VERB]'

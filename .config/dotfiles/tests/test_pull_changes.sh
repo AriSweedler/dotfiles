@@ -46,9 +46,7 @@ M	.config/dotfiles/steps/alttab.zsh
 A	.config/dotfiles/steps/zz_new_step.zsh
 D	.config/dotfiles/steps/old_step.zsh
 EOF
-assert_eq "step files: edited and new map to themselves and dotfiles_docs, deleted is removed" "step dotfiles_docs .config/dotfiles/steps/alttab.zsh
-step dotfiles_docs .config/dotfiles/steps/zz_new_step.zsh
-step alttab .config/dotfiles/steps/alttab.zsh
+assert_eq "step files: edited and new map to themselves, deleted is removed" "step alttab .config/dotfiles/steps/alttab.zsh
 step zz_new_step .config/dotfiles/steps/zz_new_step.zsh
 removed old_step .config/dotfiles/steps/old_step.zsh" "${OUT}"
 
@@ -58,8 +56,7 @@ A	.config/dotfiles/cmd/verify/new.zsh
 M	.config/bin/dotfiles
 M	README.md
 EOF
-assert_eq "harness: live, and only a step that watches it (dotfiles_docs reads cmd/)" "step dotfiles_docs .config/dotfiles/cmd/verify/new.zsh
-harness .config/dotfiles/lib/ui.zsh
+assert_eq "harness: maps to no step" "harness .config/dotfiles/lib/ui.zsh
 harness .config/dotfiles/cmd/verify/new.zsh
 harness .config/bin/dotfiles" "${OUT}"
 
@@ -74,8 +71,7 @@ M	.config/dotfiles/jobs/git-health/run
 M	.config/raycast-snippets/snippets.json
 M	.config/dotfiles/tests/test_pull.sh
 EOF
-assert_eq "jobs, snippets, and a test to the suites' doc rule" "step dotfiles_jobs .config/dotfiles/jobs/git-health/run
-step test_suites .config/dotfiles/tests/test_pull.sh
+assert_eq "jobs and snippets; a test maps to no step" "step dotfiles_jobs .config/dotfiles/jobs/git-health/run
 step raycast_sync .config/raycast-snippets/snippets.json" "${OUT}"
 
 # A watch must name a declared step, from that step's own file.

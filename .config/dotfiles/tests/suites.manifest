@@ -1,6 +1,6 @@
 # Every unit the test audit (docs/test-audit.md) marked as needing a suite, once it has one: the unit,
-# then the suite that covers it, both relative to the shared repo root. The test_suites step fails
-# when a listed unit's suite is gone, so a closed gap cannot reopen; a unit removed from the repo
+# then the suite that covers it, both relative to the shared repo root. The test_test_suites suite
+# fails when a listed unit's suite is gone, so a closed gap cannot reopen; a unit removed from the repo
 # takes its line with it. A new suite for an audited unit adds a line here and turns its audit row to
 # covered.
 .config/bin/git-health  .config/dotfiles/tests/test_git_kit.sh

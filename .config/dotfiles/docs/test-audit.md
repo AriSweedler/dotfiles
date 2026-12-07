@@ -98,7 +98,7 @@ expanded it as a command substitution, so `dotfiles push --help` opened an ssh c
 
 ## zsh plugins
 
-`test_suites` reports 30 plugins with no suite; they are the 30 rows below whose Tests column is
+`test_test_suites` (test::doc_gaps) reports 30 plugins with no suite; they are the 30 rows below whose Tests column is
 `none`. `run_tests.zsh` is the runner and is not counted.
 
 | Path | Work | Tests today | Nix? | Verdict |
@@ -193,7 +193,7 @@ All of `lib`, `cmd` and `steps` is placed by the dotfiles-cli package, whose ins
 | `.config/dotfiles/lib/plan.zsh` | the `--edit` plan file | `test_verb_lib.sh` (77), `test_apply_edit.sh` (38), `test_init_edit.sh` (54) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/lib/run.zsh` | dry-run gate, timing, watchdogs | `test_step_progress.sh` (54), `test_step_timeout.sh` (12), `test_spin_overhead.sh` (13), `test_step_assist.sh` (12) | placed (dotfiles-cli) | covered |
 | `.config/zsh/lib/cli/spec.zsh` (was `lib/spec.zsh`) | the command line as data, and its linter | `test_completion_spec.sh` (39) | placed (dotfiles-cli) | covered |
-| `.config/dotfiles/lib/steps.zsh` | the step registry and runner | `test_runner.sh` (20), `test_step_isolation.sh` (10), `test_test_properties.sh` (12), `test_step_dotfiles_docs.sh` (37) | placed (dotfiles-cli) | covered |
+| `.config/dotfiles/lib/steps.zsh` | the step registry and runner | `test_runner.sh` (20), `test_step_isolation.sh` (10), `test_test_properties.sh` (12), `test_steps_docs.sh` (31) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/lib/tiers.zsh` | git for the two tiers and the dev repos | `test_tier_commit_no_remote.sh` (4), `test_step_dotfiles_repo.sh` (79), `test_step_local_dotfiles_repo.sh` (27) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/lib/ui.zsh` | output fanciness and the gum wrapper | `test_ui.sh` (60) | placed (dotfiles-cli) | covered |
 | `.config/zsh/lib/cli/verb.zsh` (was `lib/verb.zsh`) | a verb's help and parser from one declaration | `test_verb_lib.sh` (77), `test_help_shape.sh` (69) | placed (dotfiles-cli) | covered; at 2ebdebd this suite caught a bug in `push`'s declaration (see **Suites that failed in this run**) |
@@ -226,10 +226,10 @@ All of `lib`, `cmd` and `steps` is placed by the dotfiles-cli package, whose ins
 | `.config/dotfiles/cmd/run/edit.zsh` | the `--edit` plan for init, apply, healthcheck | `test_init_edit.sh` (54), `test_healthcheck_edit.sh` (42), `test_pull_edit.sh` (41) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/status.zsh` | `dotfiles status` | `test_status_cards.sh` (68) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/status/edit.zsh` | `status --edit` | `test_status_edit.sh` (66) | placed (dotfiles-cli) | covered |
-| `.config/dotfiles/cmd/steps.zsh` | `dotfiles steps` | `test_cli.sh` (95), `test_steps_edit.sh` (88) | placed (dotfiles-cli) | covered |
+| `.config/dotfiles/cmd/steps.zsh` | `dotfiles steps`; the documentation rule (docs::gaps) | `test_cli.sh` (95), `test_steps_edit.sh` (88), `test_steps_docs.sh` (31) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/steps/edit.zsh` | `steps edit` | `test_steps_edit.sh` (88) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/switch.zsh` | `dotfiles switch`: lock the shared input, then nix-darwin | `test_cmd_switch.sh` (27) | owns the switch itself; placed (dotfiles-cli) | covered for our part (the lock and the refusals); the switch is Nix |
-| `.config/dotfiles/cmd/test.zsh` | `dotfiles test` | `test_test_edit.sh` (70), `test_step_test_suites.sh` (21) | placed (dotfiles-cli) | covered |
+| `.config/dotfiles/cmd/test.zsh` | `dotfiles test` | `test_test_edit.sh` (70), `test_test_suites.sh` (23) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/verify.zsh` | the weekly verify | `test_verify_report.sh` (35), `test_verify_error.sh` (25), `test_verify_dedup.sh` (42), `test_verify_lock.sh` (16), `test_verify_show.sh` (37), `test_verify_edit.sh` (45) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/verify/report.zsh` | the Desktop report | `test_report_render.sh` (32), `test_verify_edit.sh` (45) | placed (dotfiles-cli) | covered |
 
@@ -243,7 +243,6 @@ All of `lib`, `cmd` and `steps` is placed by the dotfiles-cli package, whose ins
 | `.config/dotfiles/steps/claude.zsh` | Claude Code installed | `test_step_misc.sh` (119) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/claude_notifications.zsh` | Claude Code hooks wired | `test_step_misc.sh` (119) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/claude_skills.zsh` | every tier-held skill linked | `test_step_claude_skills.sh` (29) | placed (dotfiles-cli) | covered |
-| `.config/dotfiles/steps/dotfiles_docs.zsh` | every step and verb documented | `test_step_dotfiles_docs.sh` (37) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/dotfiles_jobs.zsh` | the jobs launchd agent loaded | `test_step_misc.sh` (119), `test_jobs_edit.sh` (61) | owns (the jobs agent); placed (dotfiles-cli) | covered for the check; the agent is Nix |
 | `.config/dotfiles/steps/dotfiles_repo.zsh` | the shared repo cloned, tracking, hooks | `test_step_dotfiles_repo.sh` (79) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/home_strays.zsh` | no stray shell files in `$HOME` | `test_step_misc.sh` (119) | placed (dotfiles-cli) | covered |
@@ -257,7 +256,6 @@ All of `lib`, `cmd` and `steps` is placed by the dotfiles-cli package, whose ins
 | `.config/dotfiles/steps/ssh_key.zsh` | the GitHub key in the agent | `test_step_ssh_key.sh` (33) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/terminal_config.zsh` | Terminal.app Option-as-Meta | `test_step_misc.sh` (119) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/terminal_nerdfont.zsh` | a Nerd Font installed and used | `test_step_misc.sh` (119), `test_check_all_ok.sh` (8) | placed (dotfiles-cli) | covered |
-| `.config/dotfiles/steps/test_suites.zsh` | every suite says what it tests | `test_step_test_suites.sh` (21) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/tmux_server.zsh` | the tmux server runs PATH's tmux | `test_step_tmux_server.sh` (17) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/steps/xcode.zsh` | full Xcode selected and licensed | `test_xcode_step.sh` (10) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/jobs/dotfiles-verify` | weekly `dotfiles verify` | the verify suites above | no | no test needed: an `exec` with env |
@@ -449,7 +447,7 @@ is the only test of the config files, and it is enough for files that only set o
 
 ## Suites most worth writing next
 
-All ten were written on 2026-11-16 (beads-2ly.6), except `histrm`, which was removed; each covered unit is a line in `tests/suites.manifest`, which the `test_suites` step holds to. The rows still marked `needs a suite` are the next list.
+All ten were written on 2026-11-16 (beads-2ly.6), except `histrm`, which was removed; each covered unit is a line in `tests/suites.manifest`, which the `test_test_suites` suite holds to. The rows still marked `needs a suite` are the next list.
 
 Ranked by what an untested bug would cost, then by how cheap the suite is. S is an afternoon or
 less; M is a day or so.

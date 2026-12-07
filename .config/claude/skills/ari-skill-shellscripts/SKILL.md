@@ -358,7 +358,7 @@ A script that is a program with verbs and subcommands is built on the house cli 
 - `spec.zsh` holds the declarations as data and lints them.
 - `emit.zsh` compiles the completion.
 
-Help, parsing and completion all come from that one declaration. The `dotfiles` program wires it in `~/.config/dotfiles/lib/cli.zsh` and compiles `~/.config/zsh/completions/_dotfiles` with `dotfiles completion lint|write`; its `dotfiles_docs` step fails a declaration that is not whole, a flag parsed outside `verb::parse`, or a stale completion file, and `dotfiles help --edit VERB` writes a declaration stub into `cmd/VERB.zsh`. Any other zsh program reuses it the same way. `~/.config/dotfiles/lib/README.md` documents the library and the verbs.
+Help, parsing and completion all come from that one declaration. The `dotfiles` program wires it in `~/.config/dotfiles/lib/cli.zsh` and compiles `~/.config/zsh/completions/_dotfiles` with `dotfiles completion lint|write`; its `test_steps_docs` suite fails a declaration that is not whole, a flag parsed outside `verb::parse`, or a stale completion file, and `dotfiles help --edit VERB` writes a declaration stub into `cmd/VERB.zsh`. Any other zsh program reuses it the same way. `~/.config/dotfiles/lib/README.md` documents the library and the verbs.
 
 ## Validation
 

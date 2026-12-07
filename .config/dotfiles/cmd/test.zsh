@@ -1,6 +1,6 @@
 # dotfiles/cmd/test.zsh — `dotfiles test`: the hermetic suite, one suite by name, or one suite
 # opened with the code it tests (--edit). The suite lookup and the "what does this suite test"
-# rule live here; steps/test_suites.zsh checks every suite against the same rule.
+# rule (test::doc_gaps) live here; tests/test_test_suites.sh holds every suite to it.
 
 verb::define test 'the hermetic suite, one suite by name, or the suites a change touches; --edit opens a suite with its code'
 verb::usage test 'test [SUITE]' 'test --changed [--base REV] [--list]' 'test --for SOURCE_FILE.. [--list]'
@@ -27,7 +27,7 @@ verb::flag test '--list' 'with --changed or --for: print the suites and why, run
 verb::section test 'Documentation rule' <<'EOF'
 Every suite says what it tests: a tests/test_*.sh on line 2 ('# what it
 checks'), a plugin suite on line 1 ('# Tests for <file>', a file that
-exists). The test_suites step fails on one that does not.
+exists). The test_test_suites suite fails on one that does not.
 EOF
 verb::arg test '[SUITE|SOURCE_FILE..]'
 verb::arg test --for edit '[SUITE]'
@@ -67,6 +67,85 @@ test::resolve() {
   name="${${arg%.sh}#test_}"
   if [[ -f "${ARI_DOTFILES_TESTS}/test_${name}.sh" ]]; then REPLY="${ARI_DOTFILES_TESTS}/test_${name}.sh"; return 0; fi
   return 1
+}
+
+#######################################
+# The manifest's broken promises, one problem per line into reply: a unit whose suite is gone, a line
+# whose unit is gone, a line that is not "unit suite". Every line of tests/suites.manifest names a
+# unit the test audit (docs/test-audit.md) said needs a suite and the suite that now covers it, so a
+# closed gap stays closed. Paths are relative to the shared repo root.
+# Globals: ARI_DOTFILES_SUITES_MANIFEST, ARI_DOTFILES_SUITES_ROOT (seams for the tests)
+#######################################
+test::manifest_gaps() {
+  local manifest="${ARI_DOTFILES_SUITES_MANIFEST:-${ARI_DOTFILES_TESTS}/suites.manifest}" root="${ARI_DOTFILES_SUITES_ROOT:-${ARI_DOTFILES_SRC_CONFIG:h}}"
+  local line unit suite extra
+  reply=()
+  [[ -r "${manifest}" ]] || return 0   # no manifest, nothing promised
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    [[ -z "${line}" || "${line}" == \#* ]] && continue
+    read -r unit suite extra <<< "${line}"
+    if [[ -z "${suite}" || -n "${extra}" ]]; then reply+=("suites.manifest: '${line}' is not 'unit suite'"); continue; fi
+    if [[ ! -e "${root}/${unit}" ]]; then reply+=("suites.manifest: ${unit} is gone; remove its line"); continue; fi
+    [[ -f "${root}/${suite}" ]] || reply+=("${unit} lost its suite ${suite} (suites.manifest)")
+  done < "${manifest}"
+}
+
+#######################################
+# The Documentation rule, which tests/test_test_suites.sh holds the checkout to: a hermetic
+# tests/test_*.sh says what it checks on line 2, a plugin *.test.zsh names an existing target on
+# line 1 ('# Tests for <file>'); then the manifest's promises (test::manifest_gaps). A plugin with no
+# suite, and an audit row still marked `needs a suite`, are counted, never a gap.
+# Outputs: one '<gap><TAB><fix>' line per gap, or with none one 'documented: <counts>' line
+# Returns: 0 documented, 1 a gap
+#######################################
+test::doc_gaps() {
+  local tests="${ARI_DOTFILES_TESTS}" plugins="${ARI_DOTFILES_ZSH_PLUGINS}" f l1 l2 name target REPLY problem
+  local -a problems=() fixes=() reply=()
+  local -i hermetic=0 suites=0 bare=0 i
+  for f in "${tests}"/test_*.sh(N.); do
+    hermetic+=1
+    l1="" l2=""
+    { IFS= read -r l1; IFS= read -r l2; } < "${f}" || true
+    [[ "${l2}" == '# '[^[:space:]]* ]] && continue
+    name="${${f:t}%.sh}"; name="${name#test_}"
+    [[ -f "${plugins}/${name}.test.zsh" ]] && name="test_${name}"
+    problems+=("tests/${f:t}: line 2 is not a '# ' line saying what it checks")
+    fixes+=("${CLI_NAME} test --edit ${name}")
+  done
+  for f in "${plugins}"/*.test.zsh(N.); do
+    suites+=1
+    l1=""
+    IFS= read -r l1 < "${f}" || true
+    name="${${f:t}%.test.zsh}"
+    if ! test::plugin_target "${l1}"; then
+      problems+=("zsh/plugins/${f:t}: line 1 is not '# Tests for <file>'")
+      fixes+=("${CLI_NAME} test --edit ${name}")
+      continue
+    fi
+    target="${REPLY}"
+    test::target_path "${target}"
+    if [[ ! -f "${REPLY}" ]]; then
+      problems+=("zsh/plugins/${f:t}: '# Tests for ${target}' names no file (${REPLY})")
+      fixes+=("${CLI_NAME} test --edit ${name}")
+    fi
+  done
+  for f in "${plugins}"/*.zsh(N.); do
+    [[ "${f}" == *.test.zsh || "${f:t}" == run_tests.zsh ]] && continue
+    [[ -f "${f%.zsh}.test.zsh" ]] || bare+=1
+  done
+  test::manifest_gaps
+  for problem in "${reply[@]}"; do
+    problems+=("${problem}"); fixes+=("restore the suite, or edit ${ARI_DOTFILES_TESTS}/suites.manifest")
+  done
+  if (( ${#problems} )); then
+    for i in {1..${#problems}}; do print -r -- "${problems[i]}"$'\t'"${fixes[i]}"; done
+    return 1
+  fi
+  local audit="${ARI_DOTFILES_SRC}/docs/test-audit.md" manifest="${ARI_DOTFILES_SUITES_MANIFEST:-${tests}/suites.manifest}"
+  local -i owed=0 held=0
+  [[ -r "${manifest}" ]] && held="$(awk '!/^#/ && NF >= 2' "${manifest}" | wc -l | tr -d ' ')"
+  [[ -r "${audit}" ]] && owed="$(grep -c '| needs a suite' "${audit}" || true)"
+  print -r -- "documented: ${hermetic} hermetic and ${suites} plugin suites say what they test; ${bare} plugins have no suite; ${held} audited units hold their suite, ${owed} still need one"
 }
 
 # The env var that ungates a plugin suite, as run_tests.zsh spells it: <name>.test.zsh →

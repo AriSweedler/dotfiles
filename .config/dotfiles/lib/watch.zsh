@@ -9,8 +9,7 @@
 #                                   and why; the documentation rule wants one of the two forms
 #
 # A step's own file is always watched (steps/<name>.zsh changed → <name>); lib/, cmd/ and the
-# entrypoint are the harness, live the moment they land, so they map to no step unless a step
-# watches them (dotfiles_docs reads cmd/ for its rules). Lives in lib/ because every step
+# entrypoint are the harness, live the moment they land, so they map to no step. Lives in lib/ because every step
 # subprocess sources lib/ and its step file only.
 
 typeset -gA STEP_WATCHES=() STEP_WATCH_FILE=() STEP_WATCH_NONE=()

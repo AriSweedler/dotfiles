@@ -27,7 +27,7 @@ typeset -ga STEPS=() STEPS_DECLARED=()
 typeset -gA STEP_GROUP=() STEP_NEEDS=() STEP_TOOLS=() STEP_DESC=() STEP_FILE=() STEP_PATH=() STEP_APPLY_DOC=() STEP_ASSIST_DOC=()
 # The documentation rule's gaps, filled by steps::validate (steps::doc_gaps): step -> what it lacks
 # (phrases joined by ", "), and step -> the same as short keys (header,--desc,--apply,--assist,watches).
-# A gap is never a load error: the dotfiles_docs step flags it.
+# A gap is never a load error: the test_steps_docs suite flags it (docs::gaps, cmd/steps.zsh).
 typeset -gA STEP_UNDOCUMENTED=() STEP_DOC_KEYS=()
 typeset -ga STEP_GROUPS=(repo brew tools)   # run order of the groups
 typeset -g STEP_ABORT_ON=""                  # in setup, a fail or error here skips every later step
