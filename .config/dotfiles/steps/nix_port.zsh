@@ -25,7 +25,7 @@
 step::declare nix_port --group brew --needs brew \
   --desc "on the Nix port: Nix installed, the ~/dotfiles clone, a local flake, no local data left where the shared tier stopped reading, nix-darwin switched to it, the bare repo retired" \
   --apply "installs Nix, clones ~/dotfiles from the bare repo, writes the local flake, moves the local data into it, runs nix-darwin's first switch and retires ~/dotfiles.git; sudo prompts for the install and the switch"
-step::watches nix_port '.config/dotfiles/nix/**'
+step::watches nix_port --none "reads install state (Nix, the clone, the local flake, the current system); a nix/ change is dotfiles switch's, which pull names"
 
 : "${ARI_DOTFILES_NIX_SYSTEM:=/run/current-system}"   # nix-darwin's active system; absent before the first switch
 : "${ARI_DOTFILES_NIX_CLONE:=${HOME}/dotfiles}"        # the plain clone the shared flake input reads

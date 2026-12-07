@@ -4,7 +4,7 @@
 step::declare plugged --group tools --needs dotfiles_repo \
   --desc "the plugged checkout has its hooks wired (core.hooksPath=.githooks), and Nix's plugged is on PATH" \
   --apply "sets the checkout's commit identity and core.hooksPath=.githooks"
-step::watches plugged '.config/dotfiles/nix/flake.lock'   # where its input is locked
+step::watches plugged --none "reads the checkout's git config and the plugged on PATH; the lock that moves its input is dotfiles switch's, which pull names"
 
 step::plugged::dir() {
   print -r -- "${HOME}/.config/plugged"

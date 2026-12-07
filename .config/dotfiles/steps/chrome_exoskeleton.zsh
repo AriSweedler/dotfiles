@@ -9,7 +9,7 @@ step::declare chrome_exoskeleton --group tools --needs dotfiles_repo \
   --desc "the Chrome Exoskeleton checkout has its dependencies (which wire its hooks), a built dist/, and Chrome loads it, enabled, in at least one profile, never twice in one" \
   --apply "sets the checkout's commit identity, installs its node dependencies when missing (exo deps ci, which wires its hooks) and builds dist/ (exo build)" \
   --assist "when no profile loads it: asks y/N, then opens chrome://extensions, reveals dist/ in Finder and waits for the load"
-step::watches chrome_exoskeleton '.config/dotfiles/nix/flake.lock'   # where its input is locked
+step::watches chrome_exoskeleton --none "reads the checkout's node deps and dist/ and Chrome's Local State; the lock that moves its input is dotfiles switch's, which pull names"
 
 step::chrome_exoskeleton::dir() {
   print -r -- "${HOME}/.config/chrome-exoskeleton"
