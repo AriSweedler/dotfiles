@@ -3,11 +3,11 @@
     "chrome-exoskeleton": {
       "flake": false,
       "locked": {
-        "lastModified": 1796080857,
-        "narHash": "sha256-i0NtHgKsjrSQM4agOc1Xga6DSFL6pljNlkXzx7K7QTY=",
+        "lastModified": 1796664678,
+        "narHash": "sha256-0gWNsHR3rECbkk4RYoYI26rfcFOCzbBhOze5iFJ1Pbg=",
         "owner": "AriSweedler",
         "repo": "chrome-exoskeleton",
-        "rev": "a881d1938a19d328ff8307bd823b86d24e0be9d6",
+        "rev": "88d2ebcd575e3ff4b3707a6d3315ad12da002126",
         "type": "github"
       },
       "original": {
