@@ -34,7 +34,7 @@ verbs, and each verb answers `--help`.
 |---|---|
 | `init` | Sets up the dotfiles themselves: both bare repos and their hooks, the submodules, the Claude skills, the ssh key, the launchd job behind [`dotfiles jobs`](.config/dotfiles/jobs/README.md). Idempotent. Ends in `status`. |
 | `push` | Pushes the submodules and records their new commits in the shared tier. Then it pushes the shared tier and the local tier. |
-| `pull` | Brings the shared tier up to origin, then names what to run next and runs none of it: `dotfiles switch` when the pull touched what Nix places (the clone's `~/dotfiles/.config/bin/dotfiles switch` when the CLI itself changed), then `dotfiles apply STEP..` for the steps that watch a pulled path. |
+| `pull` | Brings the shared tier up to origin and fast-forwards the dev repos and the local tier's clone, then names what to run next and runs none of it: `dotfiles switch` when the pull touched what Nix places (the clone's `~/dotfiles/.config/bin/dotfiles switch` when the CLI itself changed), `ldf-link --execute` when the local tier gained or lost a file, then `dotfiles apply STEP..` for the steps that watch a pulled path. |
 
 Day to day: edit, commit with `git df` or `git ldf`, then `dotfiles push`. On
 another machine, `dotfiles pull`. A step left by hand is printed by the verb

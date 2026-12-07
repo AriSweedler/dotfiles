@@ -220,7 +220,7 @@ All of `lib`, `cmd` and `steps` is placed by the dotfiles-cli package, whose ins
 | `.config/dotfiles/cmd/kinds.zsh` | the kind catalog | `test_completion_spec.sh` (39) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/logs.zsh` | `dotfiles logs` | `test_logs.sh` (19) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/machine-name.zsh` | `dotfiles machine-name` | `test_machine_name.sh` (22) | placed (dotfiles-cli) | covered |
-| `.config/dotfiles/cmd/pull.zsh` | `dotfiles pull` | `test_pull.sh` (33), `test_pull_changes.sh` (43), `test_pull_edit.sh` (41) | placed (dotfiles-cli) | covered |
+| `.config/dotfiles/cmd/pull.zsh` | `dotfiles pull` | `test_pull.sh` (33), `test_pull_changes.sh` (63), `test_pull_edit.sh` (41), `test_pull_ldf.sh` (26) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/push.zsh` | `dotfiles push` | `test_push_ssh.sh` (41), `test_push_mirror.sh` (48), `test_push_summary.sh` (49), `test_push_edit.sh` (81), `test_push_bump.sh` (20) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/raycast.zsh` | `dotfiles raycast` | `test_raycast_local_ok.sh` (13), `test_raycast_undocumented.sh` (20), `raycast.test.zsh` (78/0) | placed (dotfiles-cli) | covered |
 | `.config/dotfiles/cmd/run/edit.zsh` | the `--edit` plan for init, apply, healthcheck | `test_init_edit.sh` (54), `test_healthcheck_edit.sh` (42), `test_pull_edit.sh` (41) | placed (dotfiles-cli) | covered |

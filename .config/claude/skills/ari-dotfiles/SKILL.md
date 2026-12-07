@@ -191,8 +191,10 @@ cause. NEVER `--no-verify`. NEVER `git ldf add -f` a `.secret.` path.
   with that line as soon as the commit lands.
 - **Local: `git ldf pull --rebase && git ldf push` after every ldf commit, on every machine, the
   personal laptop included.** No confirmation needed and no review (`ldf` is private). Every moved
-  machine pushes to the one `ldf`, and `dotfiles pull` does not pull it, so pull first; then
-  `ldf-link --execute` when the pull brought files in or took them away. `dotfiles push` also
+  machine pushes to the one `ldf`, so pull first: `dotfiles pull` fast-forwards a clean clone on
+  `main` but never replays a local commit, which is what `--rebase` does here. Then
+  `ldf-link --execute` when the pull brought files in or took them away (`dotfiles pull` prints
+  `run: ldf-link --execute` when its move did). `dotfiles push` also
   pushes a local commit left unpushed. NEVER `--force`.
   - The rebase conflicts → `git ldf rebase --abort`, name the files, and ask Ari.
   - co2's Forgejo unreachable → the commit stands; say "committed, not pushed", and the next
@@ -609,7 +611,10 @@ file) it prints `run: dotfiles switch`, or `run: ~/dotfiles/.config/bin/dotfiles
 CLI itself changed (`cmd/`, `lib/`, `steps/`, `bin/dotfiles`: the `dotfiles` on PATH is the
 pre-pull build). Then it maps the pulled paths to the steps that watch them (`step::watches` in
 each step file), warns with each affected step and the paths behind it, and prints `run: dotfiles
-apply a b c`. Run the switch per **Workflow** step 3, then the apply. `pull --dry-run`
+apply a b c`. Run the switch per **Workflow** step 3, then the apply. It also fast-forwards
+the local tier's clone to its upstream, like a dev repo (an ahead, edited or off-`main` clone is
+warned about and left alone; a machine on the old bare repo is not pulled), and prints
+`run: ldf-link --execute` when that move added or removed a file. `pull --dry-run`
 fetches and reports the same for what the pull would bring. `dotfiles
 status` shows both tiers, the dev repos against the lock and each repo's last push; `dotfiles push`
 and `dotfiles logs` are under **Pushing**.

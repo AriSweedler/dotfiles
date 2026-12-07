@@ -9,6 +9,7 @@ zmodload zsh/datetime   # EPOCHREALTIME / EPOCHSECONDS
 typeset -ga PULL_ORDER=()
 typeset -gA PULL_WHY=()
 typeset -g PULL_SWITCH="" PULL_SWITCH_CMD=""
+typeset -gi PULL_LDF_LINK=0   # 1 when the local tier's move added or removed a file: ldf-link is due
 
 verb::define pull 'update the shared tier from origin; name the switch and the steps the pulled changes need'
 verb::usage pull 'pull [--dry-run]'
@@ -30,7 +31,11 @@ is named with its paths, and one 'dotfiles apply STEP..' after the switch
 brings the machine along. Each dev repo
 checkout (dev-repos manifest) is fetched and fast-forwarded to its origin/main, never
 merged or rebased: one that is off main, edited, ahead or diverged is left alone with a
-warning naming why. The local tier is never pulled: it has one machine.
+warning naming why. So is the local tier's clone (~/local-dotfiles) against its
+upstream, and when that adds or removes a file, 'run: ldf-link --execute'
+names the step that links it into ~/.local (nothing runs it). An ahead clone
+holds a commit 'git ldf push' has not sent, and is warned about, never
+replayed. A machine on the old bare local repo is not pulled.
 
 With --edit (a terminal only), the affected steps then open in \$EDITOR as a
 plan, $(help::tilde "${ARI_DOTFILES_STATE_DIR}")/pull-plan.dfpull, one
@@ -73,17 +78,60 @@ pull_rebase() {
   return 1
 }
 
-# Why a dev repo's checkout is not fast-forwarded, or nothing (0) when it may be: on main, no
-# tracked edits, and HEAD strictly behind origin/main. Prints the reason on stdout.
+# Why a checkout is not fast-forwarded, or nothing (0) when it may be: on main, no tracked edits,
+# and HEAD strictly behind TARGET. Prints the reason on stdout.
 # Arguments:
-#   $1 - dev repo path
+#   $1 - dev repo path, or a tier name (local)
+#   $2 - the ref to fast-forward to (default origin/main)
 pull::dev_repo_skip_reason() {
-  local repo="${1}" branch
+  local repo="${1}" target="${2:-origin/main}" branch
   branch="$(repo_git "${repo}" branch --show-current 2>/dev/null)"
   [[ "${branch}" == main ]] || { print -r -- "not on main (${branch:-detached HEAD})"; return 1; }
   [[ -z "$(repo_git "${repo}" status --porcelain --untracked-files=no 2>/dev/null)" ]] || { print -r -- "uncommitted changes"; return 1; }
-  repo_git "${repo}" merge-base --is-ancestor HEAD origin/main 2>/dev/null || { print -r -- "has commits origin/main lacks"; return 1; }
+  repo_git "${repo}" merge-base --is-ancestor HEAD "${target}" 2>/dev/null || { print -r -- "has commits ${target/main@\{u\}/origin} lacks"; return 1; }
   return 0
+}
+
+# The local tier's clone (~/local-dotfiles, one private repo every machine clones) brought up to its
+# upstream, fast-forward only, like a dev repo; never rebased: a clone ahead holds a commit
+# `git ldf push` has not sent, which this pull must not replay. One off main, edited, ahead or
+# diverged is left as it is with a warning naming why. A machine on the old bare layout, or a clone
+# with no upstream, is not pulled (one info line). ldf-link links only tracked files, and a switch
+# that changes nothing runs no activation, so when the move adds or removes a file the next command
+# is `ldf-link --execute`: printed, never run (it refuses real files and tag conflicts, which a human
+# settles). A dry run fetches and reports what it would move.
+pull::ldf() {
+  local before after reason verb n
+  local -a moved
+  PULL_LDF_LINK=0
+  if [[ "${TIER_GIT_DIR[local]:t}" != .git ]] || ! is_repo_present local; then
+    log::info "local tier not pulled: not a clone | git_dir='${TIER_GIT_DIR[local]}'"
+    return 0
+  fi
+  # main's upstream, whatever is checked out: a clone on another branch still gets its warning.
+  repo_git local rev-parse --verify --quiet 'main@{u}' > /dev/null 2>&1 || { log::info "local tier not pulled: no upstream | fix='git ldf push --set-upstream origin main'"; return 0; }
+  if ! repo_git local fetch --quiet 2>/dev/null; then
+    log::warn "local tier not updated: fetch failed | fix='git ldf fetch'"
+    return 0
+  fi
+  before="$(repo_git local rev-parse HEAD 2>/dev/null)" || return 0
+  after="$(repo_git local rev-parse 'main@{u}' 2>/dev/null)" || return 0
+  [[ "${before}" != "${after}" ]] || return 0
+  if ! reason="$(pull::dev_repo_skip_reason local 'main@{u}')"; then
+    log::warn "local tier not fast-forwarded: ${reason} | fix='git ldf status -sb; git ldf pull --rebase && git ldf push'"
+    return 0
+  fi
+  verb="local tier"; is_dry_run && verb="local tier (would move)"
+  run_mut repo_git local merge --ff-only --quiet 'main@{u}' || {
+    log::warn "local tier not fast-forwarded: merge refused | fix='git ldf pull --ff-only'"
+    return 0
+  }
+  moved=(${(f)"$(repo_git local diff --name-status --no-renames --diff-filter=AD "${before}" "${after}" 2>/dev/null)"})
+  n=${#moved}
+  if (( n == 0 )); then print -r -- "${verb}: ${before[1,7]}..${after[1,7]}"; return 0; fi
+  print -r -- "${verb}: ${before[1,7]}..${after[1,7]}, $(plural "${n}" "file" "files") in or out"
+  print -r -- "run: $(ui::paint bold "ldf-link --execute")"
+  PULL_LDF_LINK=1
 }
 
 # Every dev repo checkout brought up to its origin/main, fast-forward only. The pull moves the
@@ -259,6 +307,7 @@ pull::main() {
     after="$(repo_git shared rev-parse HEAD)"
   fi
   slow=5 step dev_repos pull::dev_repos
+  slow=5 step local_tier pull::ldf
   log::info "pulled | took='$(elapsed "${start}")s'"
   slow=0.5 timed pull_changes pull::analyze "${before}" "${after}"
   (( edit )) || return 0
