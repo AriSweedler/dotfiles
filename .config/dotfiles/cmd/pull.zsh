@@ -1,13 +1,16 @@
 # dotfiles/cmd/pull.zsh — `dotfiles pull`: bring the shared tier up to origin (fast-forward, or
-# replay local commits on top), then name the steps the pulled paths affect (step::watches) and
-# the one `dotfiles apply` that brings the machine along. No check runs: that is init's job.
+# replay local commits on top), then name the `dotfiles switch` when the pull touched what Nix
+# places, and the steps the pulled paths affect (step::watches) with the one `dotfiles apply` that
+# brings the machine along. No check runs and nothing switches: that is the user's next command.
 zmodload zsh/datetime   # EPOCHREALTIME / EPOCHSECONDS
 
-# What pull::report found: the affected steps in run order, and each one's paths (one per line).
+# What pull::report found: the affected steps in run order, each one's paths (one per line), and
+# whether a switch is due: empty, path (the dotfiles on PATH), or clone (the clone's entrypoint).
 typeset -ga PULL_ORDER=()
 typeset -gA PULL_WHY=()
+typeset -g PULL_SWITCH="" PULL_SWITCH_CMD=""
 
-verb::define pull 'update the shared tier from origin; name the steps the pulled changes affect'
+verb::define pull 'update the shared tier from origin; name the switch and the steps the pulled changes need'
 verb::usage pull 'pull [--dry-run]'
 verb::about pull <<'EOF'
 'git df fetch', then 'git df rebase --no-fork-point --autostash @{u}': a
@@ -17,10 +20,14 @@ Not 'git pull --rebase': it replays from the fork-point, and a clone's reflog
 can still hold the bare repo's commits, which that replay would drop. A replay
 that conflicts is aborted, the tier is left as it was, and the conflicting
 files are named: resolve by hand ('git df rebase --no-fork-point @{u}'), then
-pull again. Then the pulled paths are mapped
-to the steps that watch them (no check runs): a warning names each affected
-step and its paths, and one 'dotfiles apply STEP..' brings the machine along.
-The harness (lib/, cmd/) is live as soon as it lands. Each dev repo
+pull again. Then the pulled paths are read, and nothing runs:
+a path Nix places (the flake, a file a package copies into the store, a
+file whose \$HOME copy is the store's, a new or deleted linked file) names
+'run: dotfiles switch'; when the CLI itself changed (cmd/, lib/, steps/,
+bin/dotfiles), the clone's entrypoint instead, since the dotfiles on PATH is
+the build from before the pull. Then each step that watches a pulled path
+is named with its paths, and one 'dotfiles apply STEP..' after the switch
+brings the machine along. Each dev repo
 checkout (dev-repos manifest) is fetched and fast-forwarded to its origin/main, never
 merged or rebased: one that is off main, edited, ahead or diverged is left alone with a
 warning naming why. The local tier is never pulled: it has one machine.
@@ -123,12 +130,37 @@ pull::paths() {
   fi
 }
 
-# What the pull brought, from `watch::map` lines on stdin: a warning per affected step with the
-# paths behind it, then the one apply. One line when nothing changed. Never runs a check.
+# pull::store_placed TOP STATUS PATH: true (0) when PATH, changed with git STATUS (A, M, D), reaches
+# this machine only at the next switch though no glob names it: its $HOME copy resolves outside the
+# work tree TOP (the store placed it: nvim, karabiner.json, a packaged bin), a new file has no $HOME
+# copy yet (the bridge links what the switch's commit tracks), or a deleted one's link is still
+# there. A README.md or .gitignore is never linked. In the bare layout TOP is HOME and every file is
+# real, so only a store link counts.
+pull::store_placed() {
+  local top="${1}" st="${2}" p="${3}" home="${HOME}/${3}"
+  [[ "${p:t}" != (README.md|.gitignore) ]] || return 1
+  case "${st}" in
+    A*) [[ ! -e "${home}" && ! -L "${home}" ]] && return 0 ;;
+    D*) [[ -L "${home}" ]]; return ;;
+  esac
+  [[ -e "${home}" ]] || return 1
+  [[ "${home:A}" != "${top:A}/"* ]]
+}
+
+# True (0) when a path is the CLI itself (WATCH_CLI_GLOBS): the switch must run from the clone.
+pull::is_cli() {
+  local glob
+  for glob in "${WATCH_CLI_GLOBS[@]}"; do [[ "${1}" == ${~glob} ]] && return 0; done
+  return 1
+}
+
+# What the pull brought, from `watch::map` lines and pull::store_placed: the switch when the pull
+# touched what Nix places, then a warning per affected step with the paths behind it and the one
+# apply. One line when nothing changed. Never runs a check.
 pull::report() {
-  local before="${1}" after="${2}" kind name p
-  local -a lines harness removed changed
-  PULL_ORDER=() PULL_WHY=()
+  local before="${1}" after="${2}" kind name p st line top
+  local -a lines switch removed changed
+  PULL_ORDER=() PULL_WHY=() PULL_SWITCH="" PULL_SWITCH_CMD=""
   ui::is_fancy || true   # decided here, before any $(…) below
   if [[ "${before}" == "${after}" ]]; then print -r -- "up to date: nothing to pull"; return 0; fi
   local changes; changes="$(pull::changes "${before}" "${after}")"
@@ -138,15 +170,36 @@ pull::report() {
     kind="${p%% *}"; p="${p#* }"
     case "${kind}" in
       step)    name="${p%% *}"; (( ${PULL_ORDER[(Ie)${name}]} )) || PULL_ORDER+=("${name}"); PULL_WHY[${name}]+="${p#* }"$'\n' ;;
-      harness) harness+=("${p}") ;;
+      switch)  switch+=("${p}") ;;
       removed) removed+=("${p%% *}") ;;
     esac
   done
+  top="$(repo_git shared rev-parse --show-toplevel 2>/dev/null)" || top="${HOME}"
+  for line in "${changed[@]}"; do
+    st="${line%%$'\t'*}"; p="${line#*$'\t'}"
+    (( ${switch[(Ie)${p}]} )) && continue
+    pull::store_placed "${top}" "${st}" "${p}" && switch+=("${p}")
+  done
   local verb=pulled; is_dry_run && verb="would pull"
   print -r -- "${verb} $(plural "${#changed}" "changed path" "changed paths") (${before[1,7]}..${after[1,7]})"
-  (( ${#harness} )) && print -r -- "harness updated, live now: $(pull::paths "${harness[@]}")"
+  local switch_cmd="${CLI_NAME} switch"
+  if (( ${#switch} )); then
+    PULL_SWITCH=path
+    for p in "${switch[@]}"; do
+      pull::is_cli "${p}" || continue
+      PULL_SWITCH=clone; switch_cmd="${${top:A}/#${HOME:A}/~}/.config/bin/${CLI_NAME} switch"; break
+    done
+    print -r -- "the pull changed $(plural "${#switch}" "file" "files") Nix places: $(pull::paths "${switch[@]}")"
+    [[ "${PULL_SWITCH}" != clone ]] || print -r -- "the CLI changed: switch with the clone's, not the ${CLI_NAME} on PATH"
+    print -r -- "run: $(ui::paint bold "${switch_cmd}")"
+    PULL_SWITCH_CMD="${switch_cmd}"
+  fi
   (( ${#removed} )) && print -r -- "step removed, nothing to apply: ${(j:, :)removed}"
-  if (( ! ${#PULL_ORDER} )); then print -r -- "no step watches these paths: nothing to apply"; return 0; fi
+  if (( ! ${#PULL_ORDER} )); then
+    (( ${#switch} )) || print -r -- "nothing to switch or apply"
+    pull::is_terminal || [[ -z "${PULL_SWITCH}" ]] || log::warn "pulled changes need a switch | switch='${PULL_SWITCH}' fix='${switch_cmd}'"
+    return 0
+  fi
   ui::paint warn "$(ui::glyph warn) the pull changed files $(plural "${#PULL_ORDER}" "step reads" "steps read"); check this machine still matches:"
   local width=0
   for name in "${PULL_ORDER[@]}"; do (( ${#name} > width )) && width=${#name}; done
@@ -156,7 +209,7 @@ pull::report() {
   print -r -- "run: $(ui::paint bold "${CLI_NAME} apply ${PULL_ORDER[*]}")"
   # On a terminal the block above is the warning; the record goes only where a log is kept.
   pull::is_terminal && return 0
-  log::warn "pulled changes affect steps | steps='${(j:,:)PULL_ORDER}' fix='${CLI_NAME} apply ${PULL_ORDER[*]}'"
+  log::warn "pulled changes affect steps | steps='${(j:,:)PULL_ORDER}'${PULL_SWITCH:+ switch='${PULL_SWITCH}'} fix='${PULL_SWITCH:+${switch_cmd}, then }${CLI_NAME} apply ${PULL_ORDER[*]}'"
 }
 
 # True (0) when the output is fancy and stderr is a terminal: no log is kept there, so the
@@ -236,6 +289,7 @@ pull::edit_file() {
     "Save and quit to run one '${CLI_NAME} apply' of every 'apply' step; an unchanged plan runs as" \
     "written. Any step '${CLI_NAME} steps' lists may be added; a plan with no step line aborts" \
     "and applies nothing."
+  [[ -z "${PULL_SWITCH}" ]] || plan::comment "run '${PULL_SWITCH_CMD}' first: the pull changed files Nix places, and this plan only applies steps"
   for name in "${PULL_ORDER[@]}"; do
     paths="$(pull::paths "${(@f)${PULL_WHY[${name}]%$'\n'}}")"
     if step::is_known "${name}"; then plan::line apply "${name}" "${paths}"

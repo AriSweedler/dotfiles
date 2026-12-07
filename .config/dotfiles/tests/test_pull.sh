@@ -42,7 +42,7 @@ assert_file "clean replay: origin's file checked out" "${HOME}/.config/pull-remo
 assert_not_contains "clean replay: no conflict reported" "${ERR}" "conflict"
 assert_eq "clean replay: exit 0" 0 "${RC}"
 assert_contains "clean replay: the pulled path counted" "${OUT}" "pulled 1 changed path"
-assert_contains "clean replay: no step watches it" "${OUT}" "no step watches these paths: nothing to apply"
+assert_contains "clean replay: nothing Nix places and no step watches it" "${OUT}" "nothing to switch or apply"
 assert_no_file "clean replay: init did not run" "${ARI_DOTFILES_STATE_DIR}/runs"
 assert_no_file "clean replay: no init result" "${ARI_DOTFILES_STATE_DIR}/last_result.json"
 

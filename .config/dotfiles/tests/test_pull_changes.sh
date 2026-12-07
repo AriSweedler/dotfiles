@@ -36,29 +36,47 @@ M	.config/claude/skills/ari-dotfiles/SKILL.md
 M	.config/dotfiles/nix/flake.lock
 M	.config/dotfiles/dev-repos
 EOF
-assert_eq "karabiner, a skill, the dev-repos manifest; a dev repo's lock maps to no step (it is the switch's)" "step dotfiles_repo .config/dotfiles/dev-repos
+assert_eq "karabiner, a skill, the dev-repos manifest; a dev repo's lock is the switch's, no step's" "step dotfiles_repo .config/dotfiles/dev-repos
 step claude_skills .config/claude/skills/ari-dotfiles/SKILL.md
 step karabiner .config/karabiner/karabiner.ts
-step raycast_sync .config/karabiner/karabiner.ts" "${OUT}"
+step raycast_sync .config/karabiner/karabiner.ts
+switch .config/dotfiles/nix/flake.lock" "${OUT}"
 
 map_paths "${STEPS_DIR}" <<'EOF'
 M	.config/dotfiles/steps/alttab.zsh
 A	.config/dotfiles/steps/zz_new_step.zsh
 D	.config/dotfiles/steps/old_step.zsh
 EOF
-assert_eq "step files: edited and new map to themselves, deleted is removed" "step alttab .config/dotfiles/steps/alttab.zsh
+assert_eq "step files: edited and new map to themselves and the switch (the CLI copies steps/), deleted is removed" "step alttab .config/dotfiles/steps/alttab.zsh
 step zz_new_step .config/dotfiles/steps/zz_new_step.zsh
+switch .config/dotfiles/steps/alttab.zsh
+switch .config/dotfiles/steps/zz_new_step.zsh
+switch .config/dotfiles/steps/old_step.zsh
 removed old_step .config/dotfiles/steps/old_step.zsh" "${OUT}"
 
 map_paths "${STEPS_DIR}" <<'EOF'
 M	.config/dotfiles/lib/ui.zsh
 A	.config/dotfiles/cmd/verify/new.zsh
 M	.config/bin/dotfiles
+M	.config/dotfiles/cmd/switch.zsh
 M	README.md
 EOF
-assert_eq "harness: maps to no step" "harness .config/dotfiles/lib/ui.zsh
-harness .config/dotfiles/cmd/verify/new.zsh
-harness .config/bin/dotfiles" "${OUT}"
+assert_eq "the CLI: the switch's, no step's" "switch .config/dotfiles/lib/ui.zsh
+switch .config/dotfiles/cmd/verify/new.zsh
+switch .config/bin/dotfiles
+switch .config/dotfiles/cmd/switch.zsh" "${OUT}"
+
+map_paths "${STEPS_DIR}" <<'EOF'
+M	.config/zsh/plugins/log.zsh
+M	.config/claude/skills/ari-skill-shellscripts/lib/logging.zsh
+M	.config/bash/plugins/log.bash
+M	.config/claude/skills/ari-skill-shellscripts/SKILL.md
+EOF
+assert_eq "copied sources: the switch's; a skill's SKILL.md is not copied" "step claude_skills .config/claude/skills/ari-skill-shellscripts/lib/logging.zsh
+step claude_skills .config/claude/skills/ari-skill-shellscripts/SKILL.md
+switch .config/zsh/plugins/log.zsh
+switch .config/claude/skills/ari-skill-shellscripts/lib/logging.zsh
+switch .config/bash/plugins/log.bash" "${OUT}"
 
 map_paths "${STEPS_DIR}" <<'EOF'
 M	.config/alttab/Makefile
@@ -150,6 +168,7 @@ assert_contains "pull: warns per step with its paths" "${OUT}" "  karabiner     
 assert_contains "pull: raycast_sync for both its paths" "${OUT}" "  raycast_sync  .config/karabiner/karabiner.ts, .config/raycast-snippets/snippets.json"
 assert_contains "pull: the one command" "${OUT}" "run: dotfiles apply karabiner raycast_sync"
 assert_contains "pull: the warning says what changed, steps plural" "${OUT}" "the pull changed files 2 steps read; check this machine still matches:"
+assert_not_contains "pull: linked files only, no switch" "${OUT}" "switch"
 assert_contains "pull: logged as a warning" "${ERR}" "pulled changes affect steps | steps='karabiner,raycast_sync'"
 assert_no_file "pull: no init run" "${ARI_DOTFILES_STATE_DIR}/runs"
 assert_no_file "pull: no init result" "${ARI_DOTFILES_STATE_DIR}/last_result.json"
@@ -181,6 +200,55 @@ git -C "${CLONE}" push -q origin main
 nm pull
 assert_contains "one step: the warning in the singular" "${OUT}" "the pull changed files 1 step reads; check this machine still matches:"
 assert_contains "one step: its apply" "${OUT}" "run: dotfiles apply raycast_sync"
+
+# --- The switch: what Nix places reaches the machine only through it ---
+
+# The flake's lock alone: the switch, and no step.
+remote_append .config/dotfiles/nix/flake.lock '{}'
+git -C "${CLONE}" push -q origin main
+nm pull
+assert_eq "the lock: exit 0" 0 "${RC}"
+assert_contains "the lock: names what Nix places" "${OUT}" "the pull changed 1 file Nix places: .config/dotfiles/nix/flake.lock"
+assert_contains "the lock: the switch" "${OUT}" "run: dotfiles switch"
+assert_not_contains "the lock: no apply" "${OUT}" "apply"
+assert_not_contains "the lock: no step named" "${OUT}" "check this machine still matches"
+assert_contains "the lock: logged" "${ERR}" "pulled changes need a switch | switch='path' fix='dotfiles switch'"
+
+# The CLI itself: the clone's entrypoint, since the dotfiles on PATH is the old build. The world's
+# cmd/ is a link to the code under test; a real copy takes the pulled file instead.
+rm -f "${HOME}/.config/dotfiles/cmd"
+cp -R "${ORIG_CONFIG_DIR}/dotfiles/cmd" "${HOME}/.config/dotfiles/cmd"
+remote_append .config/dotfiles/cmd/zz_pulled.zsh '# a pulled verb'
+remote_append .config/raycast-snippets/snippets.json ''
+git -C "${CLONE}" push -q origin main
+nm pull
+assert_eq "the CLI: exit 0" 0 "${RC}"
+assert_contains "the CLI: says why the clone's" "${OUT}" "the CLI changed: switch with the clone's, not the dotfiles on PATH"
+assert_contains "the CLI: the work tree's entrypoint (HOME, in this bare layout)" "${OUT}" "run: ~/.config/bin/dotfiles switch"
+assert_contains "the CLI: the step after it" "${OUT}" "run: dotfiles apply raycast_sync"
+assert_eq "the CLI: switch first, then apply" "run: ~/.config/bin/dotfiles switch|run: dotfiles apply raycast_sync" \
+  "$(grep '^run: ' <<< "${OUT}" | tr '\n' '|' | sed 's/|$//')"
+assert_contains "the CLI: the record carries both" "${ERR}" "steps='raycast_sync' switch='clone' fix='~/.config/bin/dotfiles switch, then dotfiles apply raycast_sync'"
+
+# pull::store_placed: a path no glob names, judged by where its $HOME copy resolves.
+SP="${FIX}/store-placed"
+mkdir -p "${SP}/home/.config/linked" "${SP}/store/zz"
+printf 'x\n' > "${SP}/store/zz/x"; printf 'x\n' > "${SP}/home/.config/linked/y"
+ln -s "${SP}/store/zz" "${SP}/home/.config/zz_placed"
+ln -s "${SP}/store/zz/x" "${SP}/home/.config/stale_link"
+store_placed_rc() {  # ARGS: STATUS PATH
+  env -i "${HERMETIC_ENV[@]}" HOME="${SP}/home" "${FIX}/tools/zsh" -f -c '
+    for f in "$1"/lib/*.zsh; do source "$f"; done
+    source "$1"/cmd/pull.zsh
+    pull::store_placed "$2" "$3" "$4"' rc "${ORIG_CONFIG_DIR}/dotfiles" "${SP}/home" "$@" 2>/dev/null && echo 0 || echo 1
+}
+hermetic_env
+assert_eq "store_placed: a file under a link out of the work tree" 0 "$(store_placed_rc M .config/zz_placed/x)"
+assert_eq "store_placed: a real file of the work tree is not" 1 "$(store_placed_rc M .config/linked/y)"
+assert_eq "store_placed: a new file with no \$HOME copy yet" 0 "$(store_placed_rc A .config/brand/new.conf)"
+assert_eq "store_placed: a new README.md is never linked" 1 "$(store_placed_rc A .config/brand/README.md)"
+assert_eq "store_placed: a deleted file whose link remains" 0 "$(store_placed_rc D .config/stale_link)"
+assert_eq "store_placed: a deleted file already gone" 1 "$(store_placed_rc D .config/gone)"
 
 # pull::is_terminal, the one switch: true only when fancy and stderr is a tty.
 is_terminal_rc() {

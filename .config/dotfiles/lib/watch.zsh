@@ -8,13 +8,27 @@
 #                                   the step reads no repo file (an installed tool, the agent),
 #                                   and why; the documentation rule wants one of the two forms
 #
-# A step's own file is always watched (steps/<name>.zsh changed → <name>); lib/, cmd/ and the
-# entrypoint are the harness, live the moment they land, so they map to no step. Lives in lib/ because every step
-# subprocess sources lib/ and its step file only.
+# A step's own file is always watched (steps/<name>.zsh changed → <name>). Lives in lib/ because
+# every step subprocess sources lib/ and its step file only.
 
 typeset -gA STEP_WATCHES=() STEP_WATCH_FILE=() STEP_WATCH_NONE=()
-# The harness: a changed path here is in effect already, nothing to apply.
-typeset -ga WATCH_HARNESS_GLOBS=('.config/dotfiles/lib/*' '.config/dotfiles/cmd/*' '.config/bin/dotfiles')
+# What reaches this machine only through `dotfiles switch`: the flake, and every clone file a
+# package copies into the store (nix/pkgs/*/default.nix is the source of truth: dotfiles-cli,
+# ari-zshlib, git-kit, mac-utils, notes). Their $HOME copies may be links into the clone, live for a
+# script run from it, but the packaged bins read the store's copy until the switch. A file the
+# switch places from the store with no package (nvim, karabiner.json, a placed bin) needs no entry:
+# pull::store_placed finds it by where its $HOME path resolves.
+typeset -ga WATCH_SWITCH_GLOBS=(
+  '.config/dotfiles/nix/*'
+  '.config/dotfiles/(cmd|lib|steps|assets)/*' '.config/bin/dotfiles'
+  '.config/zsh/plugins/*' '.config/zsh/lib/cli/*' '.config/new-machine/*'
+  '.config/claude/lib/tmux-pane.sh' '.config/claude/skills/ari-skill-shellscripts/lib/*.zsh'
+  '.config/bash/plugins/*.bash' '.config/git/bin/git-dotfiles' '.config/bin/assets/*'
+  '.config/bin/pbpastelinks-extract.swift' '.config/notif-center/ax/*' '.config/notif-center/macos/*'
+)
+# The CLI itself, of WATCH_SWITCH_GLOBS: the `dotfiles` on PATH is the build from before the pull,
+# so its switch is the old code; the clone's entrypoint runs the new one.
+typeset -ga WATCH_CLI_GLOBS=('.config/dotfiles/(cmd|lib|steps)/*' '.config/bin/dotfiles' '.config/zsh/lib/cli/*')
 typeset -g WATCH_STEPS_PREFIX='.config/dotfiles/steps/'
 
 step::watches() {
@@ -47,24 +61,22 @@ watch::validate() {
 # each on stdout, steps in STEPS order then any step the registry does not know (a step file
 # the pull just added, when the registry was loaded from another checkout), by name:
 #   step <name> <path>       <name> may need to run because <path> changed (one line per path)
-#   harness <path>           the harness changed; already live
+#   switch <path>            <path> reaches this machine at the next `dotfiles switch`
 #   removed <name> <path>    a step file was deleted; nothing to apply
-# Pure: reads STEPS and STEP_WATCHES, no git, no checks.
+# Pure: reads STEPS, STEP_WATCHES and WATCH_SWITCH_GLOBS, no git, no checks.
 watch::map() {
   local line st p name glob
-  local -i is_harness
   local -A hits=()
-  local -a harness=() removed=() extra=()
+  local -a switch=() removed=() extra=()
   while IFS= read -r line; do
     [[ -n "${line}" ]] || continue
     st="${line%%$'\t'*}"; p="${line#*$'\t'}"
     [[ "${st}" != "${line}" ]] || { st=M; p="${line}"; }   # a bare path is a modification
-    is_harness=0
-    for glob in "${WATCH_HARNESS_GLOBS[@]}"; do
-      if [[ "${p}" == ${~glob} ]]; then harness+=("${p}"); is_harness=1; break; fi
+    for glob in "${WATCH_SWITCH_GLOBS[@]}"; do
+      if [[ "${p}" == ${~glob} ]]; then switch+=("${p}"); break; fi
     done
     name="${${p#${WATCH_STEPS_PREFIX}}%.zsh}"
-    if (( ! is_harness )) && [[ "${p}" == "${WATCH_STEPS_PREFIX}"*.zsh && "${name}" != */* ]]; then
+    if [[ "${p}" == "${WATCH_STEPS_PREFIX}"*.zsh && "${name}" != */* ]]; then
       if [[ "${st}" == D* ]]; then removed+=("${name} ${p}"); continue; fi
       hits[${name}]+="${p}"$'\n'
     fi
@@ -79,7 +91,7 @@ watch::map() {
     [[ -n "${hits[${name}]:-}" ]] || continue
     for p in ${(u)${(f)hits[${name}]}}; do print -r -- "step ${name} ${p}"; done
   done
-  for p in "${harness[@]}"; do print -r -- "harness ${p}"; done
+  for p in "${switch[@]}"; do print -r -- "switch ${p}"; done
   for p in "${removed[@]}"; do print -r -- "removed ${p}"; done
   return 0
 }

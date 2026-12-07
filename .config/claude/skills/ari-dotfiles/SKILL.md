@@ -602,10 +602,14 @@ On a machine not moved yet, keep `local-dotfiles-exclude` in sync with
 `dotfiles pull` runs `git df pull --rebase --autostash`: a fast-forward when nothing is local,
 otherwise local commits are replayed onto origin. A replay that conflicts is aborted, the tier is
 left as it was, and the conflicting files are named; resolve by hand (`git df pull --rebase`,
-fix, `git df rebase --continue`), then `dotfiles pull` again. It runs no init and no check:
-it maps the pulled paths to the steps that watch them (`step::watches` in each step file),
-warns with each affected step and the paths behind it, and prints the one command to run,
-`dotfiles apply a b c`; a changed harness (`lib/`, `cmd/`, `steps/`) is live after the next `dotfiles switch`. `pull --dry-run`
+fix, `git df rebase --continue`), then `dotfiles pull` again. It runs no init, no check and no
+switch; it names what to run, in order. When the pull touched what Nix places (the flake, a file a
+package copies into the store, a file whose `$HOME` copy is the store's, a new or deleted linked
+file) it prints `run: dotfiles switch`, or `run: ~/dotfiles/.config/bin/dotfiles switch` when the
+CLI itself changed (`cmd/`, `lib/`, `steps/`, `bin/dotfiles`: the `dotfiles` on PATH is the
+pre-pull build). Then it maps the pulled paths to the steps that watch them (`step::watches` in
+each step file), warns with each affected step and the paths behind it, and prints `run: dotfiles
+apply a b c`. Run the switch per **Workflow** step 3, then the apply. `pull --dry-run`
 fetches and reports the same for what the pull would bring. `dotfiles
 status` shows both tiers, the dev repos against the lock and each repo's last push; `dotfiles push`
 and `dotfiles logs` are under **Pushing**.
