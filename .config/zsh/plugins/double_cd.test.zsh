@@ -29,9 +29,12 @@ cat > "${_root}/cfg/a.json" <<EOF
   {"name": "bad name", "dir": "${_root}/base"},
   {"name": "d", "dir": "${_root}/base"},
   {"name": "list", "dir": "${_root}/base"},
-  {"name": "zr", "dirs": ["${_root}/r1", "${_root}/r2"], "label": "fx", "text": "fixture repos"}
+  {"name": "zr", "dirs": ["${_root}/r1", "${_root}/r2"], "label": "fx", "text": "fixture repos"},
+  {"name": "zp", "dir": "${_root}/base", "picker": false},
+  {"name": "zw", "dir": "${_root}/work", "ignore": ["homelab resources"]}
 ]
 EOF
+mkdir -p "${_root}/work/homelab" "${_root}/work/homelab resources" "${_root}/work/google-apps"
 # The regression: home-manager places the Nix-written file as a symlink into the store.
 cat > "${_root}/store/b.json" <<EOF
 [
@@ -64,14 +67,14 @@ _t "cc is a function" "cc: function" "$(whence -w cc)"
 _t "re-sourcing keeps one set of functions" "czz: function" "$(source "${HOME}/.config/zsh/plugins/double_cd.zsh" 2>/dev/null; whence -w czz)"
 
 # repo's contract
-_t "entries: one compact object per line, no _src" "0|4" \
+_t "entries: one compact object per line, no _src" "0|6" \
   "$(double_cd::entries 2>/dev/null | grep -c _src)|$(double_cd::entries 2>/dev/null | jq -s 'map(select(.name | test("^z"))) | length')"
 _t "dirs lists the sources looked in" "${_root}/state/double_cd|${_root}/cfg" "$(double_cd::dirs | paste -sd '|' -)"
 _t "expand: a leading ~ only" "${HOME}/x/~" "$(double_cd::expand '~/x/~')"
 
 # cc list / help / errors
 local _list; _list="$(cc list 2>/dev/null)"
-_t "cc list: header and one row per entry" "5" "$(print -r -- "${_list}" | wc -l | tr -d ' ')"
+_t "cc list: header and one row per entry" "7" "$(print -r -- "${_list}" | wc -l | tr -d ' ')"
 _t "cc list: aliases after the name, dir, source" "1" "$(print -r -- "${_list}" | grep -c "^zz, zq  *${_root}/base  *a.json  *fixture base")"
 _t "cc list: a missing dir is marked" "1" "$(print -r -- "${_list}" | grep -c '^zy .*(missing)')"
 _t "cc --list is cc list" "${_list}" "$(cc --list 2>/dev/null)"
@@ -88,7 +91,7 @@ function double_cd::_fzf() { grep "^zs"$'\t' }
 _t "menu: the pick cds to the entry's base" "${_root}/sp ace|after:czs" "$(cd /; cc >/dev/null 2>&1; print -rn -- "$PWD|"; cc 2>/dev/null | tail -1)"
 function double_cd::_fzf() { cat > "${_root}/menu.txt" }
 cc >/dev/null 2>&1
-_t "menu: missing dirs left out, aligned columns" "3|1" \
+_t "menu: missing dirs left out, aligned columns" "5|1" \
   "$(wc -l < "${_root}/menu.txt" | tr -d ' ')|$(cut -f3 "${_root}/menu.txt" | awk '{print index($0, " | ")}' | sort -u | wc -l | tr -d ' ')"
 _t "menu: row shows name, aliases, dir, text" "1" "$(cut -f3 "${_root}/menu.txt" | grep -c "^zs, zt  *| ${_root}/sp ace  *| has a space")"
 function double_cd::_fzf() { return 130 }
@@ -108,6 +111,33 @@ _t "picking '.' lands on the base and hints --new" "${_root}/base|1" "$(cd /; cz
 function double_cd::_fzf() { return 130 }
 _t "fzf cancel: rc 1, stays put" "1|/" "$(cd /; czz >/dev/null 2>&1; print -rn -- "$?|$PWD")"
 _t "missing base: rc 1 with the dir named" "1" "$(czy 2>&1 >/dev/null | grep -c "Base dir is missing | cmd='czy'")"
+
+# picker = false: never fzf
+function double_cd::_fzf() { print -r -- called >> "${_root}/fzf_calls"; print -r -- beta }
+_t "no picker: bare goes to the dir, no fzf" "${_root}/base|absent" \
+  "$(cd /; czp >/dev/null 2>&1; print -rn -- "$PWD|"; [[ -e "${_root}/fzf_calls" ]] && print -rn present || print -rn absent)"
+_t "the fzf probe sees a picker entry's call" "present" \
+  "$(czz >/dev/null 2>&1; [[ -e "${_root}/fzf_calls" ]] && print -rn present || print -rn absent; rm -f "${_root}/fzf_calls")"
+_t "no picker: an existing sub cds in" "${_root}/base/alpha" "$(cczp alpha >/dev/null 2>&1; print -rn -- "$PWD")"
+_t "no picker: another arg fails, no fzf" "1|1|absent" \
+  "$(cd /; czp nope 2>&1 >/dev/null | grep -c 'opens no picker')|$(czp nope >/dev/null 2>&1; print -rn -- "$?")|$([[ -e "${_root}/fzf_calls" ]] && print -rn present || print -rn absent)"
+_t "no picker: --new still creates" "${_root}/base/delta" "$(czp --new delta >/dev/null 2>&1; print -rn -- "$PWD")"
+_t "cc list marks no picker and ignores" "1|1" \
+  "$(cc list 2>/dev/null | grep -c '^zp .*\[no picker\]')|$(cc list 2>/dev/null | grep -c '^zw .*\[ignores: homelab resources\]')"
+
+# ignore: left out of the picker and its query match. The seam filters as fzf would and
+# auto-picks a single match, as --select-1 does.
+function double_cd::_fzf() {
+  local input; input="$(cat)"; print -r -- "${input}" > "${_root}/fzf_input"
+  local q="${${(M)@:#--query=*}#--query=}" hits
+  hits="$(print -r -- "${input}" | fzf --filter "${q}")"
+  [[ "$(print -r -- "${hits}" | wc -l | tr -d ' ')" == 1 ]] && print -r -- "${hits}"
+}
+_t "ignore: cwork lab lands on the one match" "${_root}/work/homelab" "$(czw lab >/dev/null 2>&1; print -rn -- "$PWD")"
+_t "ignore: the ignored dir is not offered" "0|1" \
+  "$(czw lab >/dev/null 2>&1; grep -c 'homelab resources' "${_root}/fzf_input")|$(grep -cx homelab "${_root}/fzf_input")"
+_t "ignore: an ignored dir named exactly still cds" "${_root}/work/homelab resources" \
+  "$(czw 'homelab resources' >/dev/null 2>&1; print -rn -- "$PWD")"
 
 # cc new
 # In this shell, not a subshell, so the definitions it makes are visible below.

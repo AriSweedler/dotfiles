@@ -17,6 +17,8 @@
 # DOUBLE_CD_IGNORE_DIR_GLOBAL / DOUBLE_CD_IGNORE_DIR_LOCAL skip the first / second source.
 # Two entry shapes:
 #   {"name": "homelab", "dir": "~/Desktop/workspace/homelab", "text": "…", "aliases": ["lab"]}
+#     "picker": false      c<x> never opens fzf: bare goes to the dir, c<x> <sub> only to an existing subdir
+#     "ignore": ["a b"]    subdirs left out of the picker, its query match and completion
 #   {"name": "w", "dirs": ["~/src/a", "~/src/b"], "label": "wk", "default": true}
 #     c<x> cycles through the checkouts, c<x> <N> is the Nth, c<x> <query> picks with fzf.
 #     `repo` (~/.config/bin/repo) owns those sets and reads them through double_cd::entries.
@@ -29,6 +31,7 @@
 # Survive a re-source: the previous pass's functions are found through DOUBLE_CD_FN and removed.
 (( ${+DOUBLE_CD_FN} )) || typeset -gA DOUBLE_CD_FN    # function name → entry name
 typeset -gA DOUBLE_CD_DIR DOUBLE_CD_TEXT DOUBLE_CD_KIND DOUBLE_CD_ALIASES DOUBLE_CD_SRC DOUBLE_CD_NAME_OF
+typeset -gA DOUBLE_CD_PICKER DOUBLE_CD_IGNORE    # name → true|false; name → ignored subdirs, \x1e-separated
 typeset -ga DOUBLE_CD_ORDER
 typeset -ga DOUBLE_CD_RESERVED=(c list new help)
 
@@ -107,11 +110,11 @@ function double_cd::define() {
     (( ${+functions[${fn}]} )) && unfunction "${fn}"
   done
   DOUBLE_CD_FN=() DOUBLE_CD_DIR=() DOUBLE_CD_TEXT=() DOUBLE_CD_KIND=() DOUBLE_CD_ALIASES=()
-  DOUBLE_CD_SRC=() DOUBLE_CD_NAME_OF=() DOUBLE_CD_ORDER=()
+  DOUBLE_CD_SRC=() DOUBLE_CD_NAME_OF=() DOUBLE_CD_ORDER=() DOUBLE_CD_PICKER=() DOUBLE_CD_IGNORE=()
 
-  local name kind dir text aliases src why x
+  local name kind dir text aliases src picker ignore why x
   local -a words=() fns=()
-  while IFS=$'\x1f' read -r name kind dir text aliases src; do
+  while IFS=$'\x1f' read -r name kind dir text aliases src picker ignore; do
     if ! why="$(double_cd::_clash "${name}")"; then
       log::warn "Skipping double_cd entry | name='${name}' src='${src}' why='${why}'"
       continue
@@ -129,6 +132,7 @@ function double_cd::define() {
     DOUBLE_CD_ORDER+=("${name}")
     DOUBLE_CD_KIND[${name}]="${kind}" DOUBLE_CD_DIR[${name}]="${dir}" DOUBLE_CD_TEXT[${name}]="${text}"
     DOUBLE_CD_ALIASES[${name}]="${(j:,:)words[2,-1]}" DOUBLE_CD_SRC[${name}]="${src}"
+    DOUBLE_CD_PICKER[${name}]="${picker}" DOUBLE_CD_IGNORE[${name}]="${ignore}"
     for x in "${words[@]}"; do
       for fn in "c${x}" "cc${x}"; do
         # Safe to eval: x and name passed double_cd::_clash's [A-Za-z0-9_-]+ check.
@@ -143,7 +147,9 @@ function double_cd::define() {
       (.dir // ((.dirs // []) | join(":"))),
       (.text // ""),
       ((.aliases // []) | join(",")),
-      ._src
+      ._src,
+      (if .picker == false then "false" else "true" end),
+      ((.ignore // []) | join("\u001e"))
     ] | map(tostring) | join("\u001f")')
 
   if (( ${+functions[compdef]} )); then
@@ -172,6 +178,15 @@ function double_cd::jump() {
   else
     double_cd::_single "${name}" "$@"
   fi
+}
+
+# Input: entry name, its expanded base. Output: its subdir names, one per line, less its ignore list.
+function double_cd::_subdirs() {
+  local name="${1}" base="${2}" d
+  local -a ignored=("${(@ps:\x1e:)DOUBLE_CD_IGNORE[${name}]}")
+  for d in "${base}"/*(N/:t); do
+    (( ${ignored[(Ie)${d}]} )) || print -r -- "${d}"
+  done
 }
 
 # The `dir` shape.
@@ -203,8 +218,14 @@ function double_cd::_single() {
     selected="${new_dirname}"
   elif [[ -n "${query}" && -d "${base}/${query}" ]]; then
     selected="${query}"
+  elif [[ "${DOUBLE_CD_PICKER[${name}]}" == false ]]; then
+    if [[ -n "${query}" ]]; then
+      log::err "No such subdir, and this entry opens no picker | cmd='c${name}' dir='${base}/${query}'"
+      return 1
+    fi
+    selected=.
   else
-    local -a options=("${base}"/*(N/:t) .)
+    local -a options=(${(f)"$(double_cd::_subdirs "${name}" "${base}")"} .)
     selected="$(print -rl -- "${options[@]}" | double_cd::_fzf --select-1 --exit-0 --query="${query}")"
     if [[ -z "${selected}" ]]; then
       log::warn "Nothing selected | cmd='c${name}'"
@@ -213,7 +234,7 @@ function double_cd::_single() {
   fi
 
   cd "${base}/${selected}" || return 1
-  [[ "${selected}" == . ]] && log::info "Use c${name} --new <name> to create and enter a subdir"
+  [[ "${selected}" == . && "${DOUBLE_CD_PICKER[${name}]}" != false ]] && log::info "Use c${name} --new <name> to create and enter a subdir"
   double_cd::_after_cd "c${name} ${selected}"
 }
 
@@ -312,6 +333,8 @@ function double_cd::list() {
     if [[ "${DOUBLE_CD_KIND[${name}]}" == dir && ! -d "$(double_cd::expand "${dir}")" ]]; then
       text="(missing) ${text}"
     fi
+    [[ "${DOUBLE_CD_PICKER[${name}]}" == false ]] && text+=" [no picker]"
+    [[ -n "${DOUBLE_CD_IGNORE[${name}]}" ]] && text+=" [ignores: ${DOUBLE_CD_IGNORE[${name}]//$'\x1e'/, }]"
     printf "%-${w}s  %-${d}s  %-6s  %s\n" "$(double_cd::_words "${name}")" "${dir}" "${DOUBLE_CD_SRC[${name}]:t}" "${text}"
   done
 }
@@ -447,11 +470,18 @@ function double_cd::new() {
 
 ############################### Completion ###############################
 
+# Input: entry name. Completes its subdirs, less its ignore list.
+function _double_cd_subdirs() {
+  local name="${1}"
+  [[ -n "${name}" && "${DOUBLE_CD_KIND[${name}]}" == dir ]] || return 1
+  local -a ign=("${(@ps:\x1e:)DOUBLE_CD_IGNORE[${name}]}")
+  ign=("${(@b)ign}")
+  _files -W "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" -/ -F ign
+}
+
 # c<x> / cc<x>: the entry's subdirs.
 function _double_cd() {
-  local name="${DOUBLE_CD_FN[${words[1]}]:-}"
-  [[ -n "${name}" && "${DOUBLE_CD_KIND[${name}]}" == dir ]] || return 1
-  _files -W "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" -/
+  _double_cd_subdirs "${DOUBLE_CD_FN[${words[1]}]:-}"
 }
 
 # cc: subcommands, names and aliases; after a name or alias, its subdirs.
@@ -466,9 +496,7 @@ function _double_cd_cc() {
     _describe -t entries 'entry' ents
     _describe -t commands 'subcommand' subs
   elif (( CURRENT == 3 )); then
-    local name="${DOUBLE_CD_NAME_OF[${words[2]}]:-}"
-    [[ -n "${name}" && "${DOUBLE_CD_KIND[${name}]}" == dir ]] || return 1
-    _files -W "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" -/
+    _double_cd_subdirs "${DOUBLE_CD_NAME_OF[${words[2]}]:-}"
   fi
 }
 
