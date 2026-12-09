@@ -19,6 +19,8 @@
 #   {"name": "homelab", "dir": "~/Desktop/workspace/homelab", "text": "…", "aliases": ["lab"]}
 #     "picker": false      c<x> never opens fzf: bare goes to the dir, c<x> <sub> only to an existing subdir
 #     "ignore": ["a b"]    subdirs left out of the picker, its query match and completion
+#     "windowName": "cc: lab"   the tmux window's name after any jump that lands in this dir (below
+#                          it: plus the relative path), whichever command got there
 #   {"name": "w", "dirs": ["~/src/a", "~/src/b"], "label": "wk", "default": true}
 #     c<x> cycles through the checkouts, c<x> <N> is the Nth, c<x> <query> picks with fzf.
 #     `repo` (~/.config/bin/repo) owns those sets and reads them through double_cd::entries.
@@ -32,6 +34,7 @@
 (( ${+DOUBLE_CD_FN} )) || typeset -gA DOUBLE_CD_FN    # function name → entry name
 typeset -gA DOUBLE_CD_DIR DOUBLE_CD_TEXT DOUBLE_CD_KIND DOUBLE_CD_ALIASES DOUBLE_CD_SRC DOUBLE_CD_NAME_OF
 typeset -gA DOUBLE_CD_PICKER DOUBLE_CD_IGNORE    # name → true|false; name → ignored subdirs, \x1e-separated
+typeset -gA DOUBLE_CD_WINDOW                     # name → tmux window name, or empty
 typeset -ga DOUBLE_CD_ORDER
 typeset -ga DOUBLE_CD_RESERVED=(c list new help)
 
@@ -111,10 +114,11 @@ function double_cd::define() {
   done
   DOUBLE_CD_FN=() DOUBLE_CD_DIR=() DOUBLE_CD_TEXT=() DOUBLE_CD_KIND=() DOUBLE_CD_ALIASES=()
   DOUBLE_CD_SRC=() DOUBLE_CD_NAME_OF=() DOUBLE_CD_ORDER=() DOUBLE_CD_PICKER=() DOUBLE_CD_IGNORE=()
+  DOUBLE_CD_WINDOW=()
 
-  local name kind dir text aliases src picker ignore why x
+  local name kind dir text aliases src picker ignore window why x
   local -a words=() fns=()
-  while IFS=$'\x1f' read -r name kind dir text aliases src picker ignore; do
+  while IFS=$'\x1f' read -r name kind dir text aliases src picker ignore window; do
     if ! why="$(double_cd::_clash "${name}")"; then
       log::warn "Skipping double_cd entry | name='${name}' src='${src}' why='${why}'"
       continue
@@ -132,7 +136,7 @@ function double_cd::define() {
     DOUBLE_CD_ORDER+=("${name}")
     DOUBLE_CD_KIND[${name}]="${kind}" DOUBLE_CD_DIR[${name}]="${dir}" DOUBLE_CD_TEXT[${name}]="${text}"
     DOUBLE_CD_ALIASES[${name}]="${(j:,:)words[2,-1]}" DOUBLE_CD_SRC[${name}]="${src}"
-    DOUBLE_CD_PICKER[${name}]="${picker}" DOUBLE_CD_IGNORE[${name}]="${ignore}"
+    DOUBLE_CD_PICKER[${name}]="${picker}" DOUBLE_CD_IGNORE[${name}]="${ignore}" DOUBLE_CD_WINDOW[${name}]="${window}"
     for x in "${words[@]}"; do
       for fn in "c${x}" "cc${x}"; do
         # Safe to eval: x and name passed double_cd::_clash's [A-Za-z0-9_-]+ check.
@@ -149,7 +153,8 @@ function double_cd::define() {
       ((.aliases // []) | join(",")),
       ._src,
       (if .picker == false then "false" else "true" end),
-      ((.ignore // []) | join("\u001e"))
+      ((.ignore // []) | join("\u001e")),
+      (.windowName // "")
     ] | map(tostring) | join("\u001f")')
 
   if (( ${+functions[compdef]} )); then
@@ -168,6 +173,24 @@ function double_cd::_after_cd() {
   ls
   (( ${+functions[tmux::rename-window]} )) && tmux::rename-window "$@"
   return 0
+}
+
+# Input: the destination dir, then the default name. Output: the tmux window name: the windowName
+# of the entry whose dir is the destination or its nearest ancestor, plus " <relative path>" below
+# it; else the default.
+function double_cd::_window_name() {
+  local dest="${1:a}" fallback="${2}" name base best="" best_base=""
+  for name in ${(k)DOUBLE_CD_WINDOW}; do
+    [[ -n "${DOUBLE_CD_WINDOW[${name}]}" && "${DOUBLE_CD_KIND[${name}]}" == dir ]] || continue
+    base="$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")"; base="${base:a}"
+    [[ "${dest}" == "${base}" || "${dest}" == "${base}"/* ]] || continue
+    (( ${#base} > ${#best_base} )) && best="${name}" best_base="${base}"
+  done
+  if [[ -z "${best}" ]]; then
+    print -r -- "${fallback}"
+  else
+    print -r -- "${DOUBLE_CD_WINDOW[${best}]}${${dest#${best_base}}:+ ${dest#${best_base}/}}"
+  fi
 }
 
 # Input: entry name, then the user's args.
@@ -235,7 +258,7 @@ function double_cd::_single() {
 
   cd "${base}/${selected}" || return 1
   [[ "${selected}" == . && "${DOUBLE_CD_PICKER[${name}]}" != false ]] && log::info "Use c${name} --new <name> to create and enter a subdir"
-  double_cd::_after_cd "c${name} ${selected}"
+  double_cd::_after_cd "$(double_cd::_window_name "${PWD}" "c${name} ${selected}")"
 }
 
 # The `dirs` shape: at most one arg; `repo` owns the cycling logic.
@@ -373,7 +396,7 @@ function double_cd::menu() {
     return
   fi
   cd "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" || return 1
-  double_cd::_after_cd "c${name}"
+  double_cd::_after_cd "$(double_cd::_window_name "${PWD}" "c${name}")"
 }
 
 ############################### cc new ###############################

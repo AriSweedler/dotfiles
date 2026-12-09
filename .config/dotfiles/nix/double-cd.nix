@@ -6,6 +6,7 @@
 #     dir = "~/Desktop/workspace/homelab"; text = "the homelab repo";
 #     aliases = [ "lab" ];
 #     picker = false;                    # clab goes straight in; never a picker
+#     windowName = "cc: lab";            # tmux window name on arrival, by cwork homelab or clab alike
 #   };
 #   programs.doubleCd.entries.work.ignore = [ "homelab resources" ];   # left out of cwork's picker
 #   programs.doubleCd.entries.desk.enable = false;                     # drop a shared entry here
@@ -31,12 +32,13 @@ let
       aliases = mkOption { type = types.listOf types.str; default = [ ]; description = "More names, each with its own c<x> and cc<x>."; };
       picker = mkOption { type = types.bool; default = true; description = "false: bare c<x> goes straight to dir, and c<x> never opens fzf."; };
       ignore = mkOption { type = types.listOf types.str; default = [ ]; description = "Subdir names left out of the picker and completion."; };
+      windowName = mkOption { type = types.nullOr types.str; default = null; description = "The tmux window's name after any jump that lands in dir, by whichever command."; };
     };
   };
 
   enabled = lib.filterAttrs (_: e: e.enable) cfg.entries;
   entries = lib.mapAttrsToList
-    (name: e: { inherit name; } // removeAttrs e ([ "_module" "enable" ] ++ lib.optional (e.dir == null) "dir"))
+    (name: e: { inherit name; } // removeAttrs (lib.filterAttrs (_: v: v != null) e) [ "_module" "enable" ])
     enabled;
   words = lib.concatMap (e: [ e.name ] ++ e.aliases) entries;
   badWords = lib.filter (w: builtins.match "[A-Za-z0-9_-]+" w == null || w == "c") words;
@@ -69,8 +71,8 @@ in
         message = "double_cd: a name or alias is used more than once: ${lib.concatStringsSep ", " repeated}";
       }
       {
-        assertion = lib.all (e: e.dir != null || e ? dirs) entries;
-        message = "double_cd: an entry has neither dir nor dirs: ${lib.concatStringsSep ", " (map (e: e.name) (lib.filter (e: e.dir == null && !(e ? dirs)) entries))}";
+        assertion = lib.all (e: e ? dir || e ? dirs) entries;
+        message = "double_cd: an entry has neither dir nor dirs: ${lib.concatStringsSep ", " (map (e: e.name) (lib.filter (e: !(e ? dir || e ? dirs)) entries))}";
       }
     ];
 

@@ -31,10 +31,11 @@ cat > "${_root}/cfg/a.json" <<EOF
   {"name": "list", "dir": "${_root}/base"},
   {"name": "zr", "dirs": ["${_root}/r1", "${_root}/r2"], "label": "fx", "text": "fixture repos"},
   {"name": "zp", "dir": "${_root}/base", "picker": false},
-  {"name": "zw", "dir": "${_root}/work", "ignore": ["homelab resources"]}
+  {"name": "zw", "dir": "${_root}/work", "ignore": ["homelab resources"]},
+  {"name": "zh", "dir": "${_root}/work/homelab", "aliases": ["zl"], "picker": false, "windowName": "cc: lab"}
 ]
 EOF
-mkdir -p "${_root}/work/homelab" "${_root}/work/homelab resources" "${_root}/work/google-apps"
+mkdir -p "${_root}/work/homelab/apps" "${_root}/work/homelab resources" "${_root}/work/google-apps"
 # The regression: home-manager places the Nix-written file as a symlink into the store.
 cat > "${_root}/store/b.json" <<EOF
 [
@@ -67,14 +68,14 @@ _t "cc is a function" "cc: function" "$(whence -w cc)"
 _t "re-sourcing keeps one set of functions" "czz: function" "$(source "${HOME}/.config/zsh/plugins/double_cd.zsh" 2>/dev/null; whence -w czz)"
 
 # repo's contract
-_t "entries: one compact object per line, no _src" "0|6" \
+_t "entries: one compact object per line, no _src" "0|7" \
   "$(double_cd::entries 2>/dev/null | grep -c _src)|$(double_cd::entries 2>/dev/null | jq -s 'map(select(.name | test("^z"))) | length')"
 _t "dirs lists the sources looked in" "${_root}/state/double_cd|${_root}/cfg" "$(double_cd::dirs | paste -sd '|' -)"
 _t "expand: a leading ~ only" "${HOME}/x/~" "$(double_cd::expand '~/x/~')"
 
 # cc list / help / errors
 local _list; _list="$(cc list 2>/dev/null)"
-_t "cc list: header and one row per entry" "7" "$(print -r -- "${_list}" | wc -l | tr -d ' ')"
+_t "cc list: header and one row per entry" "8" "$(print -r -- "${_list}" | wc -l | tr -d ' ')"
 _t "cc list: aliases after the name, dir, source" "1" "$(print -r -- "${_list}" | grep -c "^zz, zq  *${_root}/base  *a.json  *fixture base")"
 _t "cc list: a missing dir is marked" "1" "$(print -r -- "${_list}" | grep -c '^zy .*(missing)')"
 _t "cc --list is cc list" "${_list}" "$(cc --list 2>/dev/null)"
@@ -91,7 +92,7 @@ function double_cd::_fzf() { grep "^zs"$'\t' }
 _t "menu: the pick cds to the entry's base" "${_root}/sp ace|after:czs" "$(cd /; cc >/dev/null 2>&1; print -rn -- "$PWD|"; cc 2>/dev/null | tail -1)"
 function double_cd::_fzf() { cat > "${_root}/menu.txt" }
 cc >/dev/null 2>&1
-_t "menu: missing dirs left out, aligned columns" "5|1" \
+_t "menu: missing dirs left out, aligned columns" "6|1" \
   "$(wc -l < "${_root}/menu.txt" | tr -d ' ')|$(cut -f3 "${_root}/menu.txt" | awk '{print index($0, " | ")}' | sort -u | wc -l | tr -d ' ')"
 _t "menu: row shows name, aliases, dir, text" "1" "$(cut -f3 "${_root}/menu.txt" | grep -c "^zs, zt  *| ${_root}/sp ace  *| has a space")"
 function double_cd::_fzf() { return 130 }
@@ -138,6 +139,15 @@ _t "ignore: the ignored dir is not offered" "0|1" \
   "$(czw lab >/dev/null 2>&1; grep -c 'homelab resources' "${_root}/fzf_input")|$(grep -cx homelab "${_root}/fzf_input")"
 _t "ignore: an ignored dir named exactly still cds" "${_root}/work/homelab resources" \
   "$(czw 'homelab resources' >/dev/null 2>&1; print -rn -- "$PWD")"
+
+# windowName: decided by the destination, whatever command got there
+_t "windowName: cwork homelab" "after:cc: lab" "$(czw homelab 2>/dev/null | tail -1)"
+_t "windowName: c<alias>, cc<alias>, cc <alias>" "after:cc: lab|after:cc: lab|after:cc: lab" \
+  "$(czl 2>/dev/null | tail -1)|$(cczl 2>/dev/null | tail -1)|$(cc zl 2>/dev/null | tail -1)"
+_t "windowName: below the dir adds the relative path" "after:cc: lab apps" "$(czl apps 2>/dev/null | tail -1)"
+function double_cd::_fzf() { grep "^zh"$'\t' }
+_t "windowName: the cc menu" "after:cc: lab" "$(cc 2>/dev/null | tail -1)"
+_t "windowName: an entry without one keeps the default" "after:czw google-apps" "$(czw google-apps 2>/dev/null | tail -1)"
 
 # cc new
 # In this shell, not a subshell, so the definitions it makes are visible below.
