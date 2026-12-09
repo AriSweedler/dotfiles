@@ -293,8 +293,9 @@ cc — jump to an important directory
 
   cc                     pick an entry from a menu and cd to it
   cc list | --list       every entry: name and aliases, dir, source, text
-  cc new  | --new [-a ALIAS].. [NAME [DIR [TEXT]]]
-                         add an entry (with fewer than two args, the rest is asked through gum)
+  cc new  | --new [-a ALIAS].. [--no-picker] [--window NAME] [NAME [DIR [TEXT]]]
+                         add an entry (with fewer than two args, the rest is asked through gum;
+                         Enter accepts picker true and windowName "cc: <first alias | name>")
   cc help | --help       this message
   cc NAME [SUB]          the same as cNAME [SUB]
 
@@ -414,13 +415,41 @@ function double_cd::_nix_str() {
   print -r -- "${s//\$\{/\\\${}"
 }
 
+# Input: the entry name, the default picker, the default window name. Asks "Accept defaults?"; on
+# no, asks per field whether to override it (no / yes / yes to all) and its value.
+# Output: "<picker>\x1f<window>". rc 1 when cancelled.
+function double_cd::_ask_overrides() {
+  local name="${1}" _picker="${2}" _window="${3}" answer field all=0 rc
+  double_cd::_gum confirm --default "Accept defaults? picker: ${_picker}, windowName: ${_window}"
+  rc=$?
+  (( rc == 0 )) && { print -rn -- "${_picker}"$'\x1f'"${_window}"; return 0; }
+  (( rc == 1 )) || return 1
+  for field in picker windowName; do
+    if (( ! all )); then
+      answer="$(double_cd::_gum choose --header "Override ${field} ($( [[ ${field} == picker ]] && print -rn -- "${_picker}" || print -rn -- "${_window}"))?" no yes "yes to all")" || return 1
+      [[ "${answer}" == no ]] && continue
+      [[ "${answer}" == "yes to all" ]] && all=1
+    fi
+    case "${field}" in
+      picker)     _picker="$(double_cd::_gum choose --header "picker: does a bare c${name} open fzf?" true false)" || return 1 ;;
+      windowName) _window="$(double_cd::_ask windowName --value "${_window}")" || return 1 ;;
+    esac
+  done
+  print -rn -- "${_picker}"$'\x1f'"${_window}"
+}
+
 function double_cd::new() {
   local -a aliases=()
+  local picker=true window="" window_set=0
   while (( $# > 0 )); do
     case "${1}" in
       -a|--alias)
         if [[ -z "${2:-}" ]]; then log::err "--alias needs a value"; return 1; fi
         aliases+=("${2}"); shift 2 ;;
+      --no-picker) picker=false; shift ;;
+      --window)
+        if [[ -z "${2:-}" ]]; then log::err "--window needs a value"; return 1; fi
+        window="${2}"; window_set=1; shift 2 ;;
       --) shift; break ;;
       -*) log::err "Unknown option | option='${1}'"; return 1 ;;
       *) break ;;
@@ -458,6 +487,15 @@ function double_cd::new() {
       return 1
     fi
   done
+  (( window_set )) || window="cc: ${aliases[1]:-${name}}"
+  if (( interactive )); then
+    local chosen
+    if ! chosen="$(double_cd::_ask_overrides "${name}" "${picker}" "${window}")"; then
+      log::warn "Cancelled"
+      return 1
+    fi
+    picker="${chosen%%$'\x1f'*}" window="${chosen#*$'\x1f'}"
+  fi
 
   local file; file="$(double_cd::state_file)"
   mkdir -p "${file:h}" || return 1
@@ -465,9 +503,12 @@ function double_cd::new() {
   local tmp="${file}.tmp.$$" aliases_json
   aliases_json="$(print -rl -- "${aliases[@]}" | jq -R . | jq -sc 'map(select(length > 0))')"
   if ! jq --arg name "${name}" --arg dir "${dir}" --arg text "${text}" --argjson aliases "${aliases_json}" \
+      --arg picker "${picker}" --arg window "${window}" \
       '. + [{name: $name, dir: $dir}
             + (if $text == "" then {} else {text: $text} end)
-            + (if ($aliases | length) == 0 then {} else {aliases: $aliases} end)]' \
+            + (if ($aliases | length) == 0 then {} else {aliases: $aliases} end)
+            + (if $picker == "false" then {picker: false} else {} end)
+            + (if $window == "" then {} else {windowName: $window} end)]' \
       "${file}" > "${tmp}" || ! mv "${tmp}" "${file}"; then
     rm -f "${tmp}"
     log::err "Could not write | file='${file}'"
@@ -485,6 +526,8 @@ function double_cd::new() {
     for x in "${aliases[@]}"; do nix+=" \"${x}\""; done
     nix+=" ];"
   fi
+  [[ "${picker}" == false ]] && nix+=" picker = false;"
+  [[ -n "${window}" ]] && nix+=" windowName = \"$(double_cd::_nix_str "${window}")\";"
   nix+=" };"
   print -r -- "To keep it in Nix, add this line to ~/.config/dotfiles/nix/double-cd.nix (every machine)"
   print -r -- "or to the local flake's home.nix (this machine), dotfiles switch, then drop it from ${file/#${HOME}/~}:"

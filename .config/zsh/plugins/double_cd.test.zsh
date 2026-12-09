@@ -153,9 +153,9 @@ _t "windowName: an entry without one keeps the default" "after:czw google-apps" 
 # In this shell, not a subshell, so the definitions it makes are visible below.
 cc new -a zo2 zo "${_root}/other" "other text" > "${_root}/new.out" 2>&1
 local _out; _out="$(< "${_root}/new.out")"
-_t "cc new NAME DIR TEXT writes the state file" '[{"name":"zo","dir":"'"${_root}/other"'","text":"other text","aliases":["zo2"]}]' \
+_t "cc new NAME DIR TEXT writes the state file, defaults unasked" '[{"name":"zo","dir":"'"${_root}/other"'","text":"other text","aliases":["zo2"],"windowName":"cc: zo2"}]' \
   "$(jq -c . "${_root}/state/double_cd/entries.json")"
-_t "cc new prints the Nix line" "1" "$(print -r -- "${_out}" | grep -cF "programs.doubleCd.entries.zo = { dir = \"${_root}/other\"; text = \"other text\"; aliases = [ \"zo2\" ]; };")"
+_t "cc new prints the Nix line" "1" "$(print -r -- "${_out}" | grep -cF "programs.doubleCd.entries.zo = { dir = \"${_root}/other\"; text = \"other text\"; aliases = [ \"zo2\" ]; windowName = \"cc: zo2\"; };")"
 _t "the new entry and alias are defined in this shell" "czo: function|cczo2: function|${_root}/other" \
   "$(whence -w czo)|$(whence -w cczo2)|$(cd /; czo2 . >/dev/null 2>&1; print -rn -- "$PWD")"
 _t "cc new on a taken name: rc 1, file untouched" "1|1" \
@@ -170,11 +170,36 @@ function double_cd::_gum() {
     *"aliases> "*) print -r -- "zg2, zg3" ;;
   esac
 }
-_t "cc new with no args asks through gum" '{"name":"zg","dir":"'"${_root}/base/alpha"'","text":"asked","aliases":["zg2","zg3"]}|czg3: function' \
+_t "cc new with no args asks through gum; Enter accepts the defaults" '{"name":"zg","dir":"'"${_root}/base/alpha"'","text":"asked","aliases":["zg2","zg3"],"windowName":"cc: zg2"}|czg3: function' \
   "$(cc new >/dev/null 2>&1; print -rn -- "$(jq -c '.[-1]' "${_root}/state/double_cd/entries.json")|"; whence -w czg3)"
 function double_cd::_gum() { return 130 }
 _t "cc new cancelled in gum: rc 1, nothing written (zo, zg stay)" "1|2" \
   "$(cc --new >/dev/null 2>&1; print -rn -- "$?|"; jq length "${_root}/state/double_cd/entries.json")"
+
+# cc new: overriding the defaults. The seam logs every question it is asked.
+function double_cd::_gum() {
+  print -r -- "$*" >> "${_root}/asked"
+  case "$*" in
+    confirm*) return 1 ;;                                   # "Accept defaults?" → no
+    *"Override picker"*) print -r -- "${_ov_picker}" ;;
+    *"Override windowName"*) print -r -- "${_ov_window}" ;;
+    *"picker: does"*) print -r -- false ;;
+    *"windowName> "*) print -r -- "custom win" ;;
+    *"name> "*) print -r -- "${_ov_name}" ;;
+    *"dir> "*) print -r -- "${_root}/base/beta" ;;
+    *"text> "*) print -r -- "" ;;
+    *"aliases> "*) print -r -- "" ;;
+  esac
+}
+local _ov_name=zi _ov_picker=yes _ov_window=no
+_t "no, then yes / no: picker asked and overridden, windowName kept" '{"name":"zi","dir":"'"${_root}/base/beta"'","picker":false,"windowName":"cc: zi"}' \
+  "$(cc new >/dev/null 2>&1; jq -c '.[-1]' "${_root}/state/double_cd/entries.json")"
+rm -f "${_root}/asked"
+_ov_name=zj _ov_picker="yes to all" _ov_window=unused
+_t "yes to all: every value asked, windowName's override question skipped" '{"name":"zj","dir":"'"${_root}/base/beta"'","picker":false,"windowName":"custom win"}|0' \
+  "$(cc new >/dev/null 2>&1; print -rn -- "$(jq -c '.[-1]' "${_root}/state/double_cd/entries.json")|"; grep -c 'Override windowName' "${_root}/asked")"
+_t "flags: --no-picker and --window, nothing asked" '{"name":"zk","dir":"'"${_root}/base"'","picker":false,"windowName":"W k"}|0' \
+  "$(rm -f "${_root}/asked"; cc new --no-picker --window 'W k' zk "${_root}/base" >/dev/null 2>&1; print -rn -- "$(jq -c '.[-1]' "${_root}/state/double_cd/entries.json")|"; [[ -e "${_root}/asked" ]] && print -rn 1 || print -rn 0)"
 
 # The dirs shape delegates to `repo`
 _t "czr N goes to the Nth checkout" "${_root}/r2" "$(czr 2 >/dev/null 2>&1; print -rn -- "$PWD")"
