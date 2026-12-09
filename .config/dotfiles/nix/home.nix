@@ -18,7 +18,7 @@ let
 in
 {
   # Tools configured as modules rather than linked files: their config is in the store.
-  imports = [ ./ari-bins.nix ./chrome-exoskeleton.nix ./claude-skills.nix ./dotfiles-jobs.nix ./gh.nix ./git.nix ./karabiner.nix ./ldf.nix ./machine.nix ./monitorcontrol.nix ./nvim.nix ./open-any.nix ./opencode.nix ./starship.nix ./tmux.nix ./raycast-snippets.nix ./tmux-oneshot.nix ./tmuxinator.nix ./zsh-plugins.nix ];
+  imports = [ ./ari-bins.nix ./chrome-exoskeleton.nix ./claude-skills.nix ./dotfiles-jobs.nix ./double-cd.nix ./gh.nix ./git.nix ./karabiner.nix ./ldf.nix ./machine.nix ./monitorcontrol.nix ./nvim.nix ./open-any.nix ./opencode.nix ./starship.nix ./tmux.nix ./raycast-snippets.nix ./tmux-oneshot.nix ./tmuxinator.nix ./zsh-plugins.nix ];
 
   home.stateVersion = "26.05";
 
