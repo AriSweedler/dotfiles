@@ -1,31 +1,46 @@
-# double_cd — short `c<name>` commands that jump to important dirs, defined by JSON.
+# double_cd — `cc` and the short `c<x>` / `cc<x>` commands that jump to important directories.
 #
-# Sources: ${XDG_CONFIG_HOME}/double_cd/*.json (every machine), ${XDG_DATA_HOME}/double_cd/*.json
-# (this machine), and DOUBLE_CD_DIRS (colon list of extra dirs). DOUBLE_CD_IGNORE_DIR_GLOBAL /
-# DOUBLE_CD_IGNORE_DIR_LOCAL skip a tier. Same knobs as tmux-oneshot.
+#   cc                     pick an entry from an aligned menu (fzf) and cd to it
+#   cc list | --list       every entry: name and aliases, dir, source, text
+#   cc new  | --new        add an entry; missing fields are asked through gum
+#   cc <name> [sub]        the same as c<name> [sub]
+#   c<x>, cc<x>            for every entry name and alias x:
+#     c<x>                 pick a subdir with fzf ('.' is the dir itself)
+#     c<x> <sub>           cd straight in when it exists, else fzf with that query
+#     c<x> --new <sub>     create it first
+# `command cc` is still the C compiler; scripts and make never see these functions.
 #
-# Each file is a JSON list. Two entry shapes:
-#   {"name": "tmp", "dir": "~/Desktop/workspace", "text": "scratch projects"}
-#     ctmp                 pick a subdir with fzf ('.' is the dir itself)
-#     ctmp <sub>           cd straight in when it exists, else fzf with that query
-#     ctmp --new <sub>     create it first
-#   {"name": "w", "dirs": ["~/src/a", "~/src/b"], "label": "wk", "text": "…", "default": true}
-#     ch                   cycle to the next checkout (wraps; the first when outside them)
-#     ch <N>               the Nth checkout
-#     ch <query>           fzf over the checkouts
-#     The same entry drives `repo` (index / cycle / rename / hop / ready); `default` names the set
-#     `repo` uses when $PWD is in none of them.
-# A leading ~ in a path is expanded. Nothing else is: keep paths literal so `repo`, which runs
-# outside the interactive shell, sees the same dirs.
-# `dcd` lists every command with its dir and text.
+# Entries: a JSON list in each source, read in this order (a name defined twice keeps the first):
+#   ${XDG_CONFIG_HOME}/double_cd/entries.json   written by Nix (double-cd.nix: shared + local flake)
+#   ${XDG_STATE_HOME}/double_cd/entries.json    written by `cc new`
+#   every *.json in each dir of DOUBLE_CD_DIRS (a colon list)
+# DOUBLE_CD_IGNORE_DIR_GLOBAL / DOUBLE_CD_IGNORE_DIR_LOCAL skip the first / second source.
+# Two entry shapes:
+#   {"name": "homelab", "dir": "~/Desktop/workspace/homelab", "text": "…", "aliases": ["lab"]}
+#   {"name": "w", "dirs": ["~/src/a", "~/src/b"], "label": "wk", "default": true}
+#     c<x> cycles through the checkouts, c<x> <N> is the Nth, c<x> <query> picks with fzf.
+#     `repo` (~/.config/bin/repo) owns those sets and reads them through double_cd::entries.
+# Only a leading ~ in a path is expanded, so `repo`, outside the interactive shell, sees the same dirs.
+# A name or alias that is not [A-Za-z0-9_-]+, is reserved, repeats another, or whose c<x> or cc<x>
+# would shadow an existing command, builtin, alias or function is skipped with a warning.
 
 (( ${+functions[log::info]} )) || source "${${(%):-%x}:A:h}/log.zsh"
 
-typeset -gA DOUBLE_CD_DIR DOUBLE_CD_TEXT DOUBLE_CD_KIND
+# Survive a re-source: the previous pass's functions are found through DOUBLE_CD_FN and removed.
+(( ${+DOUBLE_CD_FN} )) || typeset -gA DOUBLE_CD_FN    # function name → entry name
+typeset -gA DOUBLE_CD_DIR DOUBLE_CD_TEXT DOUBLE_CD_KIND DOUBLE_CD_ALIASES DOUBLE_CD_SRC DOUBLE_CD_NAME_OF
+typeset -ga DOUBLE_CD_ORDER
+typeset -ga DOUBLE_CD_RESERVED=(c list new help)
 
+############################### Sources ###############################
+
+function double_cd::config_file() { print -r -- "${XDG_CONFIG_HOME:-${HOME}/.config}/double_cd/entries.json" }
+function double_cd::state_file()  { print -r -- "${XDG_STATE_HOME:-${HOME}/.local/state}/double_cd/entries.json" }
+
+# Output: the directories entries are read from, one per line (repo names them in its error).
 function double_cd::dirs() {
-  [[ -z "${DOUBLE_CD_IGNORE_DIR_GLOBAL:-}" ]] && print -r -- "${XDG_CONFIG_HOME:-${HOME}/.config}/double_cd"
-  [[ -z "${DOUBLE_CD_IGNORE_DIR_LOCAL:-}" ]]  && print -r -- "${XDG_DATA_HOME:-${HOME}/.local/share}/double_cd"
+  [[ -z "${DOUBLE_CD_IGNORE_DIR_GLOBAL:-}" ]] && print -r -- "${$(double_cd::config_file):h}"
+  [[ -z "${DOUBLE_CD_IGNORE_DIR_LOCAL:-}" ]]  && print -r -- "${$(double_cd::state_file):h}"
   local d
   for d in ${(s.:.)${DOUBLE_CD_DIRS:-}}; do
     print -r -- "${d/#\~/${HOME}}"
@@ -33,40 +48,142 @@ function double_cd::dirs() {
   return 0
 }
 
+# Output: "<label>\t<file>" per existing source file, in read order. A symlink to a file counts
+# (-f and -. both follow it): home-manager places entries.json as a link into /nix/store.
 function double_cd::files() {
-  local d
-  for d in ${(f)"$(double_cd::dirs)"}; do
-    print -rl -- "${d}"/*.json(N.)
+  local f d
+  if [[ -z "${DOUBLE_CD_IGNORE_DIR_GLOBAL:-}" ]]; then
+    f="$(double_cd::config_file)"; [[ -f "${f}" ]] && print -r -- "nix"$'\t'"${f}"
+  fi
+  if [[ -z "${DOUBLE_CD_IGNORE_DIR_LOCAL:-}" ]]; then
+    f="$(double_cd::state_file)"; [[ -f "${f}" ]] && print -r -- "new"$'\t'"${f}"
+  fi
+  for d in ${(s.:.)${DOUBLE_CD_DIRS:-}}; do
+    d="${d/#\~/${HOME}}"
+    for f in "${d}"/*.json(N-.); do
+      print -r -- "${f}"$'\t'"${f}"
+    done
   done
+  return 0
 }
 
-# Output: one compact JSON object per line, every entry from every file, in file order.
+# Output: one compact JSON object per line, each tagged with its source in `_src`. A file that is
+# not a JSON list is skipped with a warning.
+function double_cd::_tagged() {
+  local label f
+  while IFS=$'\t' read -r label f; do
+    jq -c --arg src "${label}" 'if type == "array" then .[] | . + {_src: $src} else error("not a list") end' "${f}" 2>/dev/null \
+      || log::warn "Skipping double_cd file that is not a JSON list | file='${f}'"
+  done < <(double_cd::files)
+}
+
+# Output: one compact JSON object per line, every entry from every source, in read order.
 function double_cd::entries() {
-  local -a files=(${(f)"$(double_cd::files)"})
-  (( ${#files} )) || return 0
-  jq -c -s 'add[]' "${files[@]}"
+  double_cd::_tagged | jq -c 'del(._src)'
 }
 
 function double_cd::expand() {
   print -r -- "${1/#\~/${HOME}}"
 }
 
+############################### Definition ###############################
+
+# Input: a word x. Return 0 when c<x> and cc<x> are free; else print why and return 1.
+function double_cd::_clash() {
+  local x="${1}" fn w
+  if [[ ! "${x}" =~ '^[A-Za-z0-9_-]+$' ]]; then print -r -- "bad name"; return 1; fi
+  if (( ${DOUBLE_CD_RESERVED[(Ie)${x}]} )); then print -r -- "reserved"; return 1; fi
+  if [[ -n "${DOUBLE_CD_NAME_OF[${x}]:-}" ]]; then print -r -- "already used by ${DOUBLE_CD_NAME_OF[${x}]}"; return 1; fi
+  for fn in "c${x}" "cc${x}"; do
+    if w="$(whence -w -- "${fn}")"; then print -r -- "${fn} is already a ${w#*: }"; return 1; fi
+  done
+  return 0
+}
+
+# Defines c<x> and cc<x> for every entry name and alias. Idempotent: `cc new` re-runs it.
+function double_cd::define() {
+  local fn
+  for fn in ${(k)DOUBLE_CD_FN}; do
+    (( ${+functions[${fn}]} )) && unfunction "${fn}"
+  done
+  DOUBLE_CD_FN=() DOUBLE_CD_DIR=() DOUBLE_CD_TEXT=() DOUBLE_CD_KIND=() DOUBLE_CD_ALIASES=()
+  DOUBLE_CD_SRC=() DOUBLE_CD_NAME_OF=() DOUBLE_CD_ORDER=()
+
+  local name kind dir text aliases src why x
+  local -a words=() fns=()
+  while IFS=$'\x1f' read -r name kind dir text aliases src; do
+    if ! why="$(double_cd::_clash "${name}")"; then
+      log::warn "Skipping double_cd entry | name='${name}' src='${src}' why='${why}'"
+      continue
+    fi
+    DOUBLE_CD_NAME_OF[${name}]="${name}"
+    words=("${name}")
+    for x in ${(s:,:)aliases}; do
+      if why="$(double_cd::_clash "${x}")"; then
+        DOUBLE_CD_NAME_OF[${x}]="${name}"
+        words+=("${x}")
+      else
+        log::warn "Skipping double_cd alias | name='${name}' alias='${x}' why='${why}'"
+      fi
+    done
+    DOUBLE_CD_ORDER+=("${name}")
+    DOUBLE_CD_KIND[${name}]="${kind}" DOUBLE_CD_DIR[${name}]="${dir}" DOUBLE_CD_TEXT[${name}]="${text}"
+    DOUBLE_CD_ALIASES[${name}]="${(j:,:)words[2,-1]}" DOUBLE_CD_SRC[${name}]="${src}"
+    for x in "${words[@]}"; do
+      for fn in "c${x}" "cc${x}"; do
+        # Safe to eval: x and name passed double_cd::_clash's [A-Za-z0-9_-]+ check.
+        eval "function ${fn}() { double_cd::jump '${name}' \"\$@\" }"
+        DOUBLE_CD_FN[${fn}]="${name}"
+        fns+=("${fn}")
+      done
+    done
+  done < <(double_cd::_tagged | jq -r '[
+      .name // "",
+      (if .dirs then "dirs" else "dir" end),
+      (.dir // ((.dirs // []) | join(":"))),
+      (.text // ""),
+      ((.aliases // []) | join(",")),
+      ._src
+    ] | map(tostring) | join("\u001f")')
+
+  if (( ${+functions[compdef]} )); then
+    compdef _double_cd_cc cc
+    (( ${#fns} )) && compdef _double_cd "${fns[@]}"
+  fi
+  return 0
+}
+
+############################### Jumping ###############################
+
 # Seams: tests replace these.
 function double_cd::_fzf() { fzf "$@" }
+function double_cd::_gum() { gum "$@" }
 function double_cd::_after_cd() {
   ls
   (( ${+functions[tmux::rename-window]} )) && tmux::rename-window "$@"
   return 0
 }
 
-# Input: name, then the user's args. The `dir` shape.
-function double_cd::single() {
+# Input: entry name, then the user's args.
+function double_cd::jump() {
+  local name="${1}"; shift
+  if [[ "${DOUBLE_CD_KIND[${name}]}" == dirs ]]; then
+    double_cd::_multi "${name}" "$@"
+  else
+    double_cd::_single "${name}" "$@"
+  fi
+}
+
+# The `dir` shape.
+function double_cd::_single() {
   local name="${1}"; shift
   local base; base="$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")"
   local new_dirname="" query=""
   while (( $# > 0 )); do
     case "${1}" in
-      --new) new_dirname="${2:?--new needs a name}"; shift 2 ;;
+      --new)
+        if [[ -z "${2:-}" ]]; then log::err "--new needs a name | cmd='c${name}'"; return 1; fi
+        new_dirname="${2}"; shift 2 ;;
       *) query="${1}"; shift ;;
     esac
   done
@@ -96,12 +213,12 @@ function double_cd::single() {
   fi
 
   cd "${base}/${selected}" || return 1
-  [[ "${selected}" == . ]] && log::info "Use --new <name> to create and enter a subdir"
+  [[ "${selected}" == . ]] && log::info "Use c${name} --new <name> to create and enter a subdir"
   double_cd::_after_cd "c${name} ${selected}"
 }
 
-# Input: name, then at most one arg. The `dirs` shape; `repo` owns the cycling logic.
-function double_cd::multi() {
+# The `dirs` shape: at most one arg; `repo` owns the cycling logic.
+function double_cd::_multi() {
   local name="${1}"; shift
   local dest
   if (( $# == 0 )); then
@@ -124,39 +241,235 @@ function double_cd::multi() {
   repo rename --set "${name}"
 }
 
-function _double_cd() {
-  local name="${words[1]#c}"
-  [[ "${DOUBLE_CD_KIND[${name}]}" == dir ]] || return 1
-  local base; base="$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")"
-  _files -W "${base}" -/
+############################### cc ###############################
+
+function double_cd::usage() {
+  cat <<'EOF'
+cc — jump to an important directory
+
+  cc                     pick an entry from a menu and cd to it
+  cc list | --list       every entry: name and aliases, dir, source, text
+  cc new  | --new [-a ALIAS].. [NAME [DIR [TEXT]]]
+                         add an entry (with fewer than two args, the rest is asked through gum)
+  cc help | --help       this message
+  cc NAME [SUB]          the same as cNAME [SUB]
+
+  cNAME, ccNAME          for every entry name and alias:
+    cNAME                pick a subdir with fzf ('.' is the dir itself)
+    cNAME SUB            cd straight in when it exists, else fzf with that query
+    cNAME --new SUB      create it first
+
+Entries come from Nix (programs.doubleCd.entries: ~/.config/dotfiles/nix/double-cd.nix for every
+machine, the local flake for this one) and from `cc new`. `command cc` is the C compiler.
+EOF
 }
 
-# Defines c<name> for every entry. Names are restricted so they cannot break the eval below.
-function double_cd::define() {
-  DOUBLE_CD_DIR=() DOUBLE_CD_TEXT=() DOUBLE_CD_KIND=()
-  local line name kind dir text
-  while IFS=$'\t' read -r name kind dir text; do
-    if [[ ! "${name}" =~ '^[A-Za-z0-9_-]+$' ]]; then
-      log::warn "Skipping double_cd entry with a bad name | name='${name}'"
-      continue
-    fi
-    DOUBLE_CD_DIR[${name}]="${dir}" DOUBLE_CD_TEXT[${name}]="${text}" DOUBLE_CD_KIND[${name}]="${kind}"
-    if [[ "${kind}" == dir ]]; then
-      eval "function c${name}() { double_cd::single '${name}' \"\$@\" }"
-      (( ${+functions[compdef]} )) && compdef _double_cd "c${name}"
-    else
-      eval "function c${name}() { double_cd::multi '${name}' \"\$@\" }"
-    fi
-  done < <(double_cd::entries | jq -r '[.name, (if .dirs then "dirs" else "dir" end), (.dir // (.dirs | join(":"))), (.text // "")] | @tsv')
-  return 0
+function cc() {
+  case "${1-}" in
+    "")                double_cd::menu ;;
+    list|--list|-l)    double_cd::list ;;
+    new|--new|-n)      shift; double_cd::new "$@" ;;
+    help|--help|-h)    double_cd::usage ;;
+    -*)
+      log::err "Unknown option | option='${1}'"
+      double_cd::usage >&2
+      return 1
+      ;;
+    *)
+      local name="${DOUBLE_CD_NAME_OF[${1}]:-}"
+      if [[ -z "${name}" ]]; then
+        log::err "No such entry | name='${1}' hint='cc list'"
+        return 1
+      fi
+      shift
+      double_cd::jump "${name}" "$@"
+      ;;
+  esac
 }
 
-# `dcd`: the commands this shell has.
-function dcd() {
-  local name
-  for name in ${(ko)DOUBLE_CD_DIR}; do
-    printf '  %-10s %-45s %s\n' "c${name}" "${DOUBLE_CD_DIR[${name}]}" "${DOUBLE_CD_TEXT[${name}]}"
+# Output: "<name>, <alias>…" for an entry.
+function double_cd::_words() {
+  local name="${1}"
+  print -r -- "${name}${DOUBLE_CD_ALIASES[${name}]:+, ${DOUBLE_CD_ALIASES[${name}]//,/, }}"
+}
+
+function double_cd::_no_entries() {
+  log::info "No double_cd entries | looked_in='${(j:, :)${(f)"$(double_cd::dirs)"}}' hint='cc new'"
+}
+
+function double_cd::list() {
+  (( ${#DOUBLE_CD_ORDER} )) || { double_cd::_no_entries; return 0; }
+  local name words dir text w=4 d=3
+  for name in "${DOUBLE_CD_ORDER[@]}"; do
+    words="$(double_cd::_words "${name}")"
+    (( ${#words} > w )) && w=${#words}
+    (( ${#DOUBLE_CD_DIR[${name}]} > d )) && d=${#DOUBLE_CD_DIR[${name}]}
   done
+  printf "%-${w}s  %-${d}s  %-6s  %s\n" NAME DIR SOURCE TEXT
+  for name in "${DOUBLE_CD_ORDER[@]}"; do
+    dir="${DOUBLE_CD_DIR[${name}]}"
+    text="${DOUBLE_CD_TEXT[${name}]}"
+    if [[ "${DOUBLE_CD_KIND[${name}]}" == dir && ! -d "$(double_cd::expand "${dir}")" ]]; then
+      text="(missing) ${text}"
+    fi
+    printf "%-${w}s  %-${d}s  %-6s  %s\n" "$(double_cd::_words "${name}")" "${dir}" "${DOUBLE_CD_SRC[${name}]:t}" "${text}"
+  done
+}
+
+# The fzfdb-style menu. Each row is "<name>\t<abs dir>\t<name, aliases> | <dir> | <text>"; fzf
+# shows only the third field. An entry whose dir is missing on this machine is left out.
+function double_cd::menu() {
+  (( ${#DOUBLE_CD_ORDER} )) || { double_cd::_no_entries; return 1; }
+  local name words dir w=0 d=0
+  local -a shown=()
+  for name in "${DOUBLE_CD_ORDER[@]}"; do
+    dir="$(double_cd::expand "${DOUBLE_CD_DIR[${name}]%%:*}")"
+    [[ -d "${dir}" ]] || continue
+    shown+=("${name}")
+    words="$(double_cd::_words "${name}")"
+    (( ${#words} > w )) && w=${#words}
+    (( ${#DOUBLE_CD_DIR[${name}]} > d )) && d=${#DOUBLE_CD_DIR[${name}]}
+  done
+  if (( ${#shown} == 0 )); then
+    log::err "No double_cd entry has a dir on this machine | hint='cc list'"
+    return 1
+  fi
+  local selected
+  selected="$(for name in "${shown[@]}"; do
+      printf "%s\t%s\t%-${w}s | %-${d}s | %s\n" "${name}" "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]%%:*}")" \
+        "$(double_cd::_words "${name}")" "${DOUBLE_CD_DIR[${name}]}" "${DOUBLE_CD_TEXT[${name}]}"
+    done | double_cd::_fzf --delimiter $'\t' --with-nth '3..' --prompt 'cc> ' \
+      --preview 'ls -A {2}' --preview-window 'up:40%')"
+  if [[ -z "${selected}" ]]; then
+    log::warn "Nothing selected | cmd='cc'"
+    return 1
+  fi
+  name="${selected%%$'\t'*}"
+  if [[ "${DOUBLE_CD_KIND[${name}]}" == dirs ]]; then
+    double_cd::_multi "${name}"
+    return
+  fi
+  cd "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" || return 1
+  double_cd::_after_cd "c${name}"
+}
+
+############################### cc new ###############################
+
+# Input: prompt, then gum input flags. Output: the answer. rc non-zero when cancelled.
+function double_cd::_ask() {
+  local prompt="${1}"; shift
+  double_cd::_gum input --prompt "${prompt}> " "$@"
+}
+
+# Input: a string. Output: it escaped as the body of a Nix "…" string.
+function double_cd::_nix_str() {
+  local s="${1//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  print -r -- "${s//\$\{/\\\${}"
+}
+
+function double_cd::new() {
+  local -a aliases=()
+  while (( $# > 0 )); do
+    case "${1}" in
+      -a|--alias)
+        if [[ -z "${2:-}" ]]; then log::err "--alias needs a value"; return 1; fi
+        aliases+=("${2}"); shift 2 ;;
+      --) shift; break ;;
+      -*) log::err "Unknown option | option='${1}'"; return 1 ;;
+      *) break ;;
+    esac
+  done
+  local name="${1:-}" dir="${2:-}" text="${3:-}" interactive=0 why="" x more abs
+  (( $# < 2 )) && interactive=1
+
+  if [[ -z "${name}" ]]; then
+    name="$(double_cd::_ask name --placeholder "homelab: defines chomelab and cchomelab")" || { log::warn "Cancelled"; return 1; }
+  fi
+  if ! why="$(double_cd::_clash "${name}")"; then
+    log::err "Cannot add entry | name='${name}' why='${why}'"
+    return 1
+  fi
+  if [[ -z "${dir}" ]]; then
+    dir="$(double_cd::_ask dir --value "${PWD/#${HOME}/~}")" || { log::warn "Cancelled"; return 1; }
+  fi
+  abs="$(double_cd::expand "${dir}")"; abs="${abs:a}"
+  if [[ ! -d "${abs}" ]]; then
+    log::err "Not a directory | dir='${abs}'"
+    return 1
+  fi
+  dir="${abs/#${HOME}/~}"
+  if (( interactive )); then
+    text="$(double_cd::_ask text --placeholder "what lives there (optional)")" || { log::warn "Cancelled"; return 1; }
+    more="$(double_cd::_ask aliases --placeholder "comma list (optional)")" || { log::warn "Cancelled"; return 1; }
+    aliases+=(${(s:,:)${more// /}})
+  fi
+  for x in "${aliases[@]}"; do
+    why="same as the name"
+    if [[ "${x}" == "${name}" ]] || ! why="$(double_cd::_clash "${x}")" || (( ${aliases[(Ie)${x}]} != ${aliases[(ie)${x}]} )); then
+      [[ -z "${why}" ]] && why="listed twice"
+      log::err "Cannot add alias | name='${name}' alias='${x}' why='${why}'"
+      return 1
+    fi
+  done
+
+  local file; file="$(double_cd::state_file)"
+  mkdir -p "${file:h}" || return 1
+  [[ -s "${file}" ]] || print -r -- '[]' > "${file}"
+  local tmp="${file}.tmp.$$" aliases_json
+  aliases_json="$(print -rl -- "${aliases[@]}" | jq -R . | jq -sc 'map(select(length > 0))')"
+  if ! jq --arg name "${name}" --arg dir "${dir}" --arg text "${text}" --argjson aliases "${aliases_json}" \
+      '. + [{name: $name, dir: $dir}
+            + (if $text == "" then {} else {text: $text} end)
+            + (if ($aliases | length) == 0 then {} else {aliases: $aliases} end)]' \
+      "${file}" > "${tmp}" || ! mv "${tmp}" "${file}"; then
+    rm -f "${tmp}"
+    log::err "Could not write | file='${file}'"
+    return 1
+  fi
+
+  double_cd::define
+  log::ok "Added | name='${name}' dir='${dir}' file='${file}'"
+  [[ -n "${DOUBLE_CD_IGNORE_DIR_LOCAL:-}" ]] && log::warn "DOUBLE_CD_IGNORE_DIR_LOCAL is set, so this shell does not read that file"
+
+  local nix="programs.doubleCd.entries.${name} = { dir = \"$(double_cd::_nix_str "${dir}")\";"
+  [[ -n "${text}" ]] && nix+=" text = \"$(double_cd::_nix_str "${text}")\";"
+  if (( ${#aliases} )); then
+    nix+=" aliases = ["
+    for x in "${aliases[@]}"; do nix+=" \"${x}\""; done
+    nix+=" ];"
+  fi
+  nix+=" };"
+  print -r -- "To keep it in Nix, add this line to ~/.config/dotfiles/nix/double-cd.nix (every machine)"
+  print -r -- "or to the local flake's home.nix (this machine), dotfiles switch, then drop it from ${file/#${HOME}/~}:"
+  print -r -- "  ${nix}"
+}
+
+############################### Completion ###############################
+
+# c<x> / cc<x>: the entry's subdirs.
+function _double_cd() {
+  local name="${DOUBLE_CD_FN[${words[1]}]:-}"
+  [[ -n "${name}" && "${DOUBLE_CD_KIND[${name}]}" == dir ]] || return 1
+  _files -W "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" -/
+}
+
+# cc: subcommands, names and aliases; after a name or alias, its subdirs.
+function _double_cd_cc() {
+  if (( CURRENT == 2 )); then
+    local -a subs=('list:print every entry' 'new:add an entry through gum' 'help:usage') ents=()
+    local x name
+    for x in ${(k)DOUBLE_CD_NAME_OF}; do
+      name="${DOUBLE_CD_NAME_OF[${x}]}"
+      ents+=("${x}:${DOUBLE_CD_TEXT[${name}]:-${DOUBLE_CD_DIR[${name}]}}")
+    done
+    _describe -t entries 'entry' ents
+    _describe -t commands 'subcommand' subs
+  elif (( CURRENT == 3 )); then
+    local name="${DOUBLE_CD_NAME_OF[${words[2]}]:-}"
+    [[ -n "${name}" && "${DOUBLE_CD_KIND[${name}]}" == dir ]] || return 1
+    _files -W "$(double_cd::expand "${DOUBLE_CD_DIR[${name}]}")" -/
+  fi
 }
 
 double_cd::define
