@@ -6,11 +6,13 @@
 # /ari-driving-tmux so the displaced entry is named and the pbcopy guard's marker is
 # set there and nowhere else.
 #
-# Line 1 of the source pins the theme, sizes sequence text, and carries a themeCSS
-# block for text that has nothing of its own behind it (sequence messages, box titles,
-# loop and title text). The Doc image is always white (mermaid.ink), but the view
-# link's canvas follows the viewer: under a dark color scheme that text flips to light,
-# and a soft glow covers the case where the site toggle and the OS scheme disagree.
+# Line 1 of the source pins the theme and carries the text rules for its canvas. On the
+# light canvas (the default) a themeCSS block handles text that has nothing of its own
+# behind it (sequence messages, box titles, loop and title text): the Doc image is always
+# white, but the view link's canvas follows the viewer, so under a dark color scheme that
+# text flips to light, and a soft glow covers the case where the site toggle and the OS
+# scheme disagree. On the dark canvas (--canvas dark) the directive pins the dark theme
+# with light text and line colors, which must clear MIN_CONTRAST on the canvas color.
 # Every fill pairs with a text color that clears MIN_CONTRAST. The gates run before
 # any network call.
 set -euo pipefail
@@ -27,21 +29,36 @@ source "${SKILLS_DIR}/ari-skill-shellscripts/lib/run_with_timeout.zsh"
 
 readonly LIB_CONTRAST="${SCRIPT_DIR:h}/lib/contrast.awk"
 readonly HANDOFF_SCRIPT="${SKILLS_DIR}/ari-driving-tmux/bin/handoff.zsh"
-readonly VALID_FORMATS=(markdown_link ink_url live_url)
-readonly REQUIRED_THEME="default"
-# The one line every diagram starts with. Whitespace-insensitive match on its
+readonly VALID_FORMATS=(markdown_link ink_url live_url svg_url markdown_svg)
+readonly VALID_CANVASES=(light dark)
+readonly LIGHT_THEME="default"
+readonly DARK_THEME="dark"
+# The line every light-canvas diagram starts with. Whitespace-insensitive match on its
 # load-bearing parts: the theme pin, themeCSS, the dark color-scheme block, and the glow.
 readonly CANONICAL_DIRECTIVE="%%{init: {'theme':'default', 'sequence': {'messageFontSize': 18, 'actorFontSize': 18, 'noteFontSize': 16}, 'themeCSS': '.messageText, text.text, .loopText, .titleText { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #fff); } @media (prefers-color-scheme: dark) { .messageText, text.text, .loopText, .titleText, text.actor-man { fill: #eeeeee; } .messageText, text.text, .loopText, .titleText { filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); } }'}}%%"
-readonly MIN_CONTRAST="3.0"   # WCAG AA for large or bold text; node labels are bold
-readonly DARK_CANVAS="1e1e1e" # mermaid.live's dark-mode view background, for --dark-check
+# The line every dark-canvas diagram starts with: the dark theme, light free-standing text
+# and lines (gated against the canvas color), and a dark glow for a light page.
+readonly CANONICAL_DARK_DIRECTIVE="%%{init: {'theme':'dark', 'sequence': {'messageFontSize': 18, 'actorFontSize': 18, 'noteFontSize': 16}, 'themeVariables': {'textColor': '#eeeeee', 'titleColor': '#eeeeee', 'signalTextColor': '#eeeeee', 'loopTextColor': '#eeeeee', 'lineColor': '#bbbbbb', 'signalColor': '#bbbbbb'}, 'themeCSS': '.messageText, text.text, .loopText, .titleText { filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 2px #000) drop-shadow(0 0 3px #000); }'}}%%"
+readonly LIGHT_DIRECTIVE_PARTS=(themeCSS "prefers-color-scheme:dark" drop-shadow)
+readonly DARK_DIRECTIVE_PARTS=(themeVariables textColor themeCSS drop-shadow)
+readonly MIN_CONTRAST="3.0"          # WCAG AA for large or bold text; node labels are bold
+readonly DEFAULT_DARK_CANVAS="1e1e1e" # mermaid.live's dark-mode view background
+readonly LIGHT_CANVAS="ffffff"        # the Doc image's canvas, for --dark-check under --canvas dark
 readonly CURL_TIMEOUT="30"
+readonly CURL_RETRIES="2"
+readonly EXIT_SERVICE=3       # mermaid.ink did not answer: not a source problem
+readonly EXIT_CHECK=4         # the link was minted, but a --dark-check render failed
+readonly EXIT_CLIPBOARD=5     # the link was minted, but the clipboard was not written     # mermaid.ink answers a passing 503 now and then; curl retries 5xx and timeouts
 readonly CHROME_TIMEOUT="90"  # a first-run headless profile once hung without a cap
 # Chrome binaries to try, in order: home-manager's app folder, then the system one. No override.
 readonly CHROME_CANDIDATES=(
   "${HOME}/Applications/Home Manager Apps/Google Chrome.app/Contents/MacOS/Google Chrome"
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 )
+# /img/ is a raster (JPEG unless ?type=png), the only kind Google Docs inserts; /svg/ is the
+# vector for markdown and web pages. Both take the same base64 payload and ?bgColor=.
 readonly INK_BASE="https://mermaid.ink/img/base64:"
+readonly SVG_BASE="https://mermaid.ink/svg/base64:"
 # /view renders the diagram alone; /edit would land a Docs reader in the editor. Same pako payload.
 readonly LIVE_BASE="https://mermaid.live/view#pako:"
 
@@ -71,45 +88,128 @@ help() {
 ${c_green}bake${c_rst} — gate a Mermaid diagram's directive and contrast, confirm it renders, and mint its embed link
 
 ${c_bold}Usage:${c_rst}
-  zsh \$HOME/.claude/skills/ari-diagram-mermaid/bin/bake --file <diagram.mmd> [--format FORMAT] [--validate-only] [--dark-check] [--clipboard]
+  zsh \$HOME/.claude/skills/ari-diagram-mermaid/bin/bake --file <diagram.mmd> [--format FORMAT] [--canvas light|dark] [--canvas-color HEX] [--validate-only] [--dark-check] [--clipboard]
   zsh \$HOME/.claude/skills/ari-diagram-mermaid/bin/bake <diagram.mmd>          (compatibility form)
 
 ${c_bold}Options:${c_rst}
-  --file PATH       The .mmd source (a bare positional path is accepted for older callers)
-  --format FORMAT   ${(j:, :)VALID_FORMATS} (default: markdown_link; MERMAID_FORMAT env is the fallback)
-  --validate-only   Run the gates and the render check; mint no URL (MERMAID_VALIDATE_ONLY=1 is the fallback)
-  --clipboard       Also copy the link to the clipboard, via /ari-driving-tmux (MERMAID_CLIPBOARD=1 is the
-                    fallback). Pass it only when the user asked for the link on the clipboard this turn.
-  --dark-check      Also save <name>.dark.jpg (mermaid.ink on a #${DARK_CANVAS} canvas: site dark, OS light)
-                    and, when Chrome is installed, <name>.dark-scheme.png (the view URL under a dark
-                    color scheme: site dark, OS dark), for a legibility look. Chrome is the first
-                    executable of: ${(j:, then :)CHROME_CANDIDATES}
-  -h, --help        Show this help
+  --file PATH         The .mmd source (a bare positional path is accepted for older callers)
+  --format FORMAT     ${(j:, :)VALID_FORMATS} (default: markdown_link; MERMAID_FORMAT env is the fallback)
+                        markdown_link, ink_url  mermaid.ink /img/ raster (JPEG), for Google Docs
+                        svg_url, markdown_svg   mermaid.ink /svg/ vector, for markdown and web pages
+                        live_url                the mermaid.live view link alone
+  --canvas CANVAS     ${(j:, :)VALID_CANVASES} (default: light). dark gates line 1 against the dark directive below
+                      and its text and line colors against the canvas color, and every image URL
+                      carries ?bgColor=<canvas color>
+  --canvas-color HEX  The dark page's color as #rgb or #rrggbb (default: #${DEFAULT_DARK_CANVAS}); only with --canvas dark
+  --validate-only     Run the gates and the render check; mint no URL (MERMAID_VALIDATE_ONLY=1 is the fallback)
+  --clipboard         Also copy the link to the clipboard, via /ari-driving-tmux (MERMAID_CLIPBOARD=1 is the
+                      fallback). Pass it only when the user asked for the link on the clipboard this turn.
+  --dark-check        Light canvas: also save <name>.dark.jpg (mermaid.ink on a #${DEFAULT_DARK_CANVAS} canvas:
+                      site dark, OS light) and, when Chrome is installed, <name>.dark-scheme.png (the
+                      view URL under a dark color scheme: site dark, OS dark). Chrome is the first
+                      executable of: ${(j:, then :)CHROME_CANDIDATES}
+                      Dark canvas: also save <name>.light.jpg (mermaid.ink on #${LIGHT_CANVAS}), the opposite case.
+  -h, --help          Show this help
 
 ${c_bold}Gates:${c_rst}
-  Line 1 of the source MUST be the canonical directive (theme pin, sequence fonts, adaptive free-standing text):
+  Line 1 of the source MUST be the canonical directive for its canvas. Light (theme pin, sequence fonts,
+  adaptive free-standing text):
     ${CANONICAL_DIRECTIVE}
-  Every classDef/style that sets fill MUST set color at a contrast ratio >= ${MIN_CONTRAST}:1.
+  Dark (dark theme, light text and line colors, a dark glow):
+    ${CANONICAL_DARK_DIRECTIVE}
+  Every classDef/style that sets fill MUST set color at a contrast ratio >= ${MIN_CONTRAST}:1. Under
+  --canvas dark, each of line 1's textColor, titleColor, signalTextColor, loopTextColor, lineColor
+  and signalColor MUST also clear ${MIN_CONTRAST}:1 on the canvas color.
   Violations print as line|directive|name|fill|color|ratio|reason and the bake stops.
 
 ${c_bold}Output:${c_rst}
-  The link on stdout and in <name>.<format>.url. The clipboard is untouched unless --clipboard was passed.
-  Relay it verbatim; never retype it.
+  The link on stdout and in <name>.<format>.url, which bake removes first, so a sidecar exists only after
+  a bake that minted it. The clipboard is untouched unless --clipboard was passed. Relay it verbatim;
+  never retype it.
+
+${c_bold}Exit codes:${c_rst}
+  0 minted; 1 the source fails a gate or does not render (mermaid.ink's parse error is logged);
+  ${EXIT_SERVICE} mermaid.ink did not answer (not a source problem); ${EXIT_CHECK} minted, but a --dark-check render failed;
+  ${EXIT_CLIPBOARD} minted, but the clipboard was not written.
 HELP
 }
 
 #######################################
-# Fail unless line 1 is an init directive that pins the default theme and carries
-# the adaptive text rules: a themeCSS with a dark color-scheme block and a glow.
-# Whitespace is ignored when matching the required parts.
-# Globals: REQUIRED_THEME, CANONICAL_DIRECTIVE
-# Arguments: $1 = path to the .mmd
-# Returns: 1 when line 1 is not an init directive, names another theme, or lacks the rules
+# The canonical line 1 for a canvas.
+# Globals: CANONICAL_DIRECTIVE, CANONICAL_DARK_DIRECTIVE
+# Arguments: $1 = canvas (light | dark)
+# Returns: the directive on stdout
+#######################################
+directive_for_canvas() {
+  local canvas="${1}"
+  if [[ "${canvas}" == "dark" ]]; then
+    echo "${CANONICAL_DARK_DIRECTIVE}"
+    return
+  fi
+  echo "${CANONICAL_DIRECTIVE}"
+}
+
+#######################################
+# The parts line 1 must carry for a canvas, one per line.
+# Globals: LIGHT_DIRECTIVE_PARTS, DARK_DIRECTIVE_PARTS
+# Arguments: $1 = canvas (light | dark)
+# Returns: the parts on stdout
+#######################################
+directive_parts_for_canvas() {
+  local canvas="${1}"
+  if [[ "${canvas}" == "dark" ]]; then
+    print -l -- "${DARK_DIRECTIVE_PARTS[@]}"
+    return
+  fi
+  print -l -- "${LIGHT_DIRECTIVE_PARTS[@]}"
+}
+
+#######################################
+# The theme line 1 must pin, and the payload's config carries, for a canvas.
+# Globals: LIGHT_THEME, DARK_THEME
+# Arguments: $1 = canvas (light | dark)
+# Returns: the theme name on stdout
+#######################################
+theme_for_canvas() {
+  local canvas="${1}"
+  if [[ "${canvas}" == "dark" ]]; then
+    echo "${DARK_THEME}"
+    return
+  fi
+  echo "${LIGHT_THEME}"
+}
+
+#######################################
+# The query every minted image URL carries: the canvas color under --canvas dark, so the
+# image is drawn on the color its text was gated against; nothing on the light canvas.
+# Globals: none
+# Arguments: $1 = canvas (light | dark), $2 = canvas color (rrggbb)
+# Returns: the query, with its leading ?, or nothing on stdout
+#######################################
+canvas_query() {
+  local canvas="${1}" canvas_color="${2}"
+  if [[ "${canvas}" == "dark" ]]; then
+    log::debug "Image URLs carry the canvas color | canvas_color='${canvas_color}'"
+    echo "?bgColor=${canvas_color}"
+    return
+  fi
+  log::debug "Image URLs carry no canvas color | canvas='${canvas}'"
+}
+
+#######################################
+# Fail unless line 1 is an init directive that pins the canvas's theme and carries
+# that canvas's required parts. Whitespace is ignored when matching the parts.
+# Globals: none
+# Arguments: $1 = path to the .mmd, $2 = canvas (light | dark)
+# Returns: 1 when line 1 is not an init directive, names another theme, or lacks a part
 #######################################
 check_directive() {
-  local file="${1}"
+  local file="${1}" canvas="${2}"
+  local expected required_theme
+  expected="$(directive_for_canvas "${canvas}")"
+  required_theme="$(theme_for_canvas "${canvas}")"
   if ! awk 'NR == 1 { exit ($0 ~ /^[ \t]*%%\{init/) ? 0 : 1 } END { if (NR == 0) exit 1 }' "${file}"; then
-    log::err "No init directive on line 1 | file='${file}' expected_line_1=\"${CANONICAL_DIRECTIVE}\""
+    log::err "No init directive on line 1 | file='${file}' canvas='${canvas}' expected_line_1=\"${expected}\""
     return 1
   fi
   local first_line
@@ -124,111 +224,124 @@ check_directive() {
       print t
     }' "${file}")"
   if [[ -z "${themes}" ]]; then
-    log::err "Directive pins no theme | file='${file}' expected_line_1=\"${CANONICAL_DIRECTIVE}\""
+    log::err "Directive pins no theme | file='${file}' canvas='${canvas}' expected_line_1=\"${expected}\""
     return 1
   fi
   local theme
   for theme in ${(f)themes}; do
-    if [[ "${theme}" != "${REQUIRED_THEME}" ]]; then
-      log::err "Theme directive is not the pinned theme | theme='${theme}' expected='${REQUIRED_THEME}'"
+    if [[ "${theme}" != "${required_theme}" ]]; then
+      log::err "Theme directive is not the pinned theme | theme='${theme}' expected='${required_theme}' canvas='${canvas}' expected_line_1=\"${expected}\""
       return 1
     fi
   done
+  local -a parts=("${(@f)$(directive_parts_for_canvas "${canvas}")}")
   local squeezed="${first_line//[[:space:]]/}"
   local part
-  for part in themeCSS "prefers-color-scheme:dark" drop-shadow; do
+  for part in "${parts[@]}"; do
     if [[ "${squeezed}" != *"${part}"* ]]; then
-      log::err "Directive lacks the adaptive text rules | file='${file}' missing='${part}' expected_line_1=\"${CANONICAL_DIRECTIVE}\""
+      log::err "Directive lacks the text rules for its canvas | file='${file}' canvas='${canvas}' missing='${part}' expected_line_1=\"${expected}\""
       return 1
     fi
   done
-  log::debug "Directive gate passed | theme='${REQUIRED_THEME}' rules='prefers-color-scheme + drop-shadow'"
+  log::debug "Directive gate passed | theme='${required_theme}' canvas='${canvas}' parts='${(j:, :)parts}'"
 }
 
 #######################################
-# Fail when any classDef/style pairs a fill with missing or low-contrast text.
+# Fail when any classDef/style pairs a fill with missing or low-contrast text or, on the
+# dark canvas, a line-1 text or line color sits below MIN_CONTRAST on the canvas color.
 # Globals: LIB_CONTRAST, MIN_CONTRAST
-# Arguments: $1 = path to the .mmd
+# Arguments: $1 = path to the .mmd, $2 = canvas color (rrggbb), empty on the light canvas
 # Returns: 1 when there is at least one violation
 #######################################
 check_contrast() {
-  local file="${1}"
+  local file="${1}" canvas_color="${2}"
   local violations
-  violations="$(awk -v min_ratio="${MIN_CONTRAST}" -f "${LIB_CONTRAST}" "${file}")"
+  violations="$(awk -v min_ratio="${MIN_CONTRAST}" -v canvas="${canvas_color}" -f "${LIB_CONTRAST}" "${file}")"
   if [[ -z "${violations}" ]]; then
-    log::debug "Contrast gate passed | min_ratio='${MIN_CONTRAST}'"
+    log::debug "Contrast gate passed | min_ratio='${MIN_CONTRAST}' canvas_color='${canvas_color}'"
     return 0
   fi
-  log::err "Contrast gate failed | min_ratio='${MIN_CONTRAST}' format='line|directive|name|fill|color|ratio|reason'"
+  log::err "Contrast gate failed | min_ratio='${MIN_CONTRAST}' canvas_color='${canvas_color}' format='line|directive|name|fill|color|ratio|reason'"
   log::ERR "${violations}"
   return 1
 }
 
 #######################################
-# Encode the mermaid.live state as base64url JSON for mermaid.ink.
-# Globals: REQUIRED_THEME
-# Arguments: $1 = path to the .mmd
+# Encode the one state both services read, so their payloads cannot drift: {code, mermaid}
+# with the config as a JSON string, the form mermaid.live's editor keeps. mermaid.ink takes
+# it as base64url; mermaid.live adds its editor flags and takes it deflated (level 9), base64url.
+# Globals: none
+# Arguments: $1 = path to the .mmd, $2 = theme, $3 = target (ink | live)
 # Returns: the encoded state on stdout
 #######################################
 encode_state() {
   node -e "
 const fs = require('fs');
-const code = fs.readFileSync(process.argv[1], 'utf-8');
-const state = JSON.stringify({code, mermaid: {theme: process.argv[2]}});
-process.stdout.write(Buffer.from(state).toString('base64url'));
-" "${1}" "${REQUIRED_THEME}"
-}
-
-#######################################
-# Deflate the mermaid.live state as base64url for the pako: fragment.
-# Globals: REQUIRED_THEME
-# Arguments: $1 = path to the .mmd
-# Returns: the compressed state on stdout
-#######################################
-pako_compress() {
-  node -e "
 const zlib = require('zlib');
-const fs = require('fs');
-const code = fs.readFileSync(process.argv[1], 'utf-8');
-const state = JSON.stringify({code, mermaid: {theme: process.argv[2]}});
-process.stdout.write(zlib.deflateSync(state, { level: 9 }).toString('base64url'));
-" "${1}" "${REQUIRED_THEME}"
+const [file, theme, target] = process.argv.slice(1);
+const code = fs.readFileSync(file, 'utf-8');
+const state = {code, mermaid: JSON.stringify({theme})};
+if (target === 'ink') {
+  process.stdout.write(Buffer.from(JSON.stringify(state)).toString('base64url'));
+} else {
+  const live = {...state, autoSync: true, updateDiagram: true};
+  process.stdout.write(zlib.deflateSync(JSON.stringify(live), {level: 9}).toString('base64url'));
+}
+" "${1}" "${2}" "${3}"
 }
 
 #######################################
-# Fail unless mermaid.ink renders the image.
-# Globals: CURL_TIMEOUT
-# Arguments: $1 = mermaid.ink image URL
-# Returns: 1 on a non-200 response
+# Fail unless mermaid.ink renders the image. A 400 is the source's fault, and mermaid.ink's
+# parse error is logged; no answer, a 429 or a 5xx is the service's, and the source is
+# not judged.
+# Globals: CURL_TIMEOUT, CURL_RETRIES, EXIT_SERVICE
+# Arguments: $1 = mermaid.ink image URL (/img/ or /svg/)
+# Returns: 1 when the source does not render; EXIT_SERVICE when mermaid.ink did not answer
 #######################################
 check_renders() {
   local url="${1}"
-  local http_code
-  http_code="$(curl -s --max-time "${CURL_TIMEOUT}" -o /dev/null -w '%{http_code}' "${url}")"
-  if [[ "${http_code}" != "200" ]]; then
-    log::err "Invalid mermaid diagram | http_code='${http_code}' debug_url='${url}'"
-    return 1
+  local body_file result http_code content_type
+  body_file="$(mktemp)"
+  result="$(curl -s --max-time "${CURL_TIMEOUT}" --retry "${CURL_RETRIES}" -o "${body_file}" -w '%{http_code} %{content_type}' "${url}")" || true
+  http_code="${result%% *}"
+  content_type="${result#* }"
+  if [[ "${http_code}" == "200" && "${content_type}" == image/* ]]; then
+    rm -f "${body_file}"
+    log::debug "Render check passed | content_type='${content_type}'"
+    return 0
   fi
+  if [[ "${http_code}" == "000" || "${http_code}" == "429" || "${http_code}" == 5* ]]; then
+    rm -f "${body_file}"
+    log::err "mermaid.ink unavailable; the source was not judged | http_code='${http_code}' exit_code='${EXIT_SERVICE}'"
+    return "${EXIT_SERVICE}"
+  fi
+  log::err "Diagram does not render | http_code='${http_code}' content_type='${content_type}' debug_url='${url}'"
+  if [[ "${content_type}" == text/* ]]; then
+    log::ERR "$(awk 'NR <= 5' "${body_file}")"
+  fi
+  rm -f "${body_file}"
+  return 1
 }
 
 #######################################
-# Save the mermaid.ink render on a dark canvas: the case where the site is dark but
-# the OS scheme is light, so only the glow keeps free-standing text readable.
-# Globals: CURL_TIMEOUT, DARK_CANVAS
-# Arguments: $1 = mermaid.ink image URL, $2 = path to the .mmd
+# Save the mermaid.ink render on one canvas color, for a legibility look.
+# Globals: CURL_TIMEOUT, CURL_RETRIES
+# Arguments: $1 = mermaid.ink /img/ URL with no query, $2 = path to the .mmd,
+#            $3 = canvas color (rrggbb), $4 = file suffix (dark | light), $5 = the case it shows
 # Returns: 1 on a non-200 response
 #######################################
-save_dark_canvas_check() {
-  local url="${1}" file="${2}"
-  local dark_file="${file%.mmd}.dark.jpg"
+save_canvas_check() {
+  local url="${1}" file="${2}" canvas_color="${3}" suffix="${4}" case_name="${5}"
+  local check_file="${file%.mmd}.${suffix}.jpg"
   local http_code
-  rm -f "${dark_file}"
-  http_code="$(curl -s --max-time "${CURL_TIMEOUT}" -o "${dark_file}" -w '%{http_code}' "${url}?bgColor=${DARK_CANVAS}")"
+  rm -f "${check_file}"
+  http_code="$(curl -s --max-time "${CURL_TIMEOUT}" --retry "${CURL_RETRIES}" -o "${check_file}" -w '%{http_code}' "${url}?bgColor=${canvas_color}")" || true
   if [[ "${http_code}" != "200" ]]; then
-    log::err "Dark-canvas render failed | http_code='${http_code}' dark_file='${dark_file}'"
+    rm -f "${check_file}"
+    log::err "Canvas render failed | http_code='${http_code}' check_file='${check_file}' canvas_color='#${canvas_color}'"
     return 1
   fi
-  log::info "Dark-canvas render saved; look at it | case='site dark, OS light (glow fallback)' dark_file='${dark_file}' canvas='#${DARK_CANVAS}'"
+  log::info "Canvas render saved; look at it | case='${case_name}' check_file='${check_file}' canvas_color='#${canvas_color}'"
 }
 
 #######################################
@@ -287,45 +400,103 @@ save_dark_scheme_check() {
 }
 
 #######################################
+# Save the renders --dark-check asks for: the cases the canvas does not cover. The light
+# canvas gets the dark-canvas render and the dark-scheme screenshot; the dark canvas gets
+# the light-canvas render.
+# Globals: DEFAULT_DARK_CANVAS, LIGHT_CANVAS
+# Arguments: $1 = canvas, $2 = mermaid.ink /img/ URL with no query, $3 = view URL, $4 = path to the .mmd
+# Returns: 1 when a render or the screenshot failed
+#######################################
+save_opposite_checks() {
+  local canvas="${1}" img_url="${2}" live_url="${3}" file="${4}"
+  if [[ "${canvas}" == "dark" ]]; then
+    log::info "Checking the opposite canvas | canvas='${canvas}' opposite='#${LIGHT_CANVAS}'"
+    save_canvas_check "${img_url}" "${file}" "${LIGHT_CANVAS}" light "light page (dark glow fallback)" || return 1
+    return 0
+  fi
+  log::info "Checking the opposite canvas | canvas='${canvas}' opposite='#${DEFAULT_DARK_CANVAS}'"
+  save_canvas_check "${img_url}" "${file}" "${DEFAULT_DARK_CANVAS}" dark "site dark, OS light (glow fallback)" || return 1
+  save_dark_scheme_check "${live_url}" "${file}" || return 1
+}
+
+#######################################
+# Run the --dark-check renders after the link is out: they are advisory, so a failed
+# render leaves the link standing and returns EXIT_CHECK.
+# Globals: EXIT_CHECK
+# Arguments: $1 = dark_check ("true" to run), then save_opposite_checks's arguments
+# Returns: EXIT_CHECK when a render or the screenshot failed
+#######################################
+run_advisory_checks() {
+  local dark_check="${1}"; shift
+  if [[ "${dark_check}" != "true" ]]; then
+    log::debug "No legibility checks asked for | dark_check='${dark_check}'"
+    return 0
+  fi
+  if ! save_opposite_checks "$@"; then
+    log::warn "A legibility check did not run; the diagram passed its gates and renders | exit_code='${EXIT_CHECK}'"
+    return "${EXIT_CHECK}"
+  fi
+}
+
+#######################################
+# The URL the render check fetches: the SVG for the SVG formats, else the raster.
+# Globals: none
+# Arguments: $1 = format, $2 = /img/ URL, $3 = /svg/ URL
+# Returns: the URL on stdout
+#######################################
+render_url_for_format() {
+  local format="${1}" img_url="${2}" svg_url="${3}"
+  if [[ "${format}" == "svg_url" || "${format}" == "markdown_svg" ]]; then
+    log::debug "Render check on the SVG | format='${format}'"
+    echo "${svg_url}"
+    return
+  fi
+  log::debug "Render check on the raster | format='${format}'"
+  echo "${img_url}"
+}
+
+#######################################
 # Compose the output for one format.
 # Globals: none
-# Arguments: $1 = format, $2 = image URL, $3 = live URL
+# Arguments: $1 = format, $2 = /img/ URL, $3 = /svg/ URL, $4 = live URL
 # Returns: the output on stdout
 #######################################
 mint_output() {
-  local format="${1}" url="${2}" live_url="${3}"
-  if [[ "${format}" == "ink_url" ]]; then
-    echo "${url}"
-    return
-  fi
-  if [[ "${format}" == "live_url" ]]; then
-    echo "${live_url}"
-    return
-  fi
-  echo "[![](${url})](${live_url})"
+  local format="${1}" img_url="${2}" svg_url="${3}" live_url="${4}"
+  case "${format}" in
+    ink_url)      echo "${img_url}" ;;
+    svg_url)      echo "${svg_url}" ;;
+    live_url)     echo "${live_url}" ;;
+    markdown_svg) echo "[![](${svg_url})](${live_url})" ;;
+    *)            echo "[![](${img_url})](${live_url})" ;;
+  esac
 }
 
 #######################################
 # Deliver the output: the sidecar is already written; the clipboard is written only
 # when the caller opted in, through /ari-driving-tmux, which sets the pbcopy
 # guard's marker itself and names the displaced clipboard entry on stderr.
-# Globals: HANDOFF_SCRIPT
-# Arguments: $1 = format, $2 = sidecar path, $3 = clipboard ("true" to copy)
-# Returns: 1 when a copy was requested but could not run
+# Globals: HANDOFF_SCRIPT, EXIT_CLIPBOARD
+# Arguments: $1 = format, $2 = sidecar path, $3 = clipboard ("true" to copy),
+#            $4 = where the opt-in came from (flag | env)
+# Returns: EXIT_CLIPBOARD when a copy was requested but did not happen
 #######################################
 deliver_output() {
-  local format="${1}" url_file="${2}" clipboard="${3}"
+  local format="${1}" url_file="${2}" clipboard="${3}" clipboard_from="${4}"
   if [[ "${clipboard}" != "true" ]]; then
     log::info "Valid diagram — link written to file; clipboard untouched | format='${format}' url_file='${url_file}'"
     return 0
   fi
   if [[ ! -r "${HANDOFF_SCRIPT}" ]]; then
-    log::err "Clipboard requested but the handoff script is missing | handoff_script='${HANDOFF_SCRIPT}' url_file='${url_file}'"
-    return 1
+    log::warn "Link minted; clipboard not written: the handoff script is missing | handoff_script='${HANDOFF_SCRIPT}' url_file='${url_file}' exit_code='${EXIT_CLIPBOARD}'"
+    return "${EXIT_CLIPBOARD}"
   fi
   # Its stdout (copied_chars=, previous clipboard: …) goes to stderr so bake's stdout stays the bare link.
-  zsh "${HANDOFF_SCRIPT}" --copy --file "${url_file}" 1>&2
-  log::info "Valid diagram — link copied to clipboard on request | format='${format}' url_file='${url_file}'"
+  if ! zsh "${HANDOFF_SCRIPT}" --copy --file "${url_file}" 1>&2; then
+    log::warn "Link minted; clipboard not written: the copy failed | url_file='${url_file}' exit_code='${EXIT_CLIPBOARD}'"
+    return "${EXIT_CLIPBOARD}"
+  fi
+  log::info "Valid diagram — link copied to clipboard on request | format='${format}' url_file='${url_file}' clipboard_from='${clipboard_from}'"
 }
 
 main() {
@@ -333,16 +504,20 @@ main() {
 
   # === PARSE ===
   local file="" format="${MERMAID_FORMAT:-markdown_link}" validate_only="false" dark_check="false" clipboard="false"
+  local canvas="light" canvas_color_given=""
   [[ "${MERMAID_VALIDATE_ONLY:-}" == "1" ]] && validate_only="true"
-  [[ "${MERMAID_CLIPBOARD:-}" == "1" ]] && clipboard="true"
+  local clipboard_from="none"
+  [[ "${MERMAID_CLIPBOARD:-}" == "1" ]] && clipboard="true" && clipboard_from="env"
 
   while (( $# > 0 )); do case "${1}" in
     -h|--help)        help; return 0 ;;
     --file)           file="${2:?--file requires a value}"; shift 2 ;;
     --format)         format="${2:?--format requires a value}"; shift 2 ;;
+    --canvas)         canvas="${2:?--canvas requires a value}"; shift 2 ;;
+    --canvas-color)   canvas_color_given="${2:?--canvas-color requires a value}"; shift 2 ;;
     --validate-only)  validate_only="true"; shift ;;
     --dark-check)     dark_check="true"; shift ;;
-    --clipboard)      clipboard="true"; shift ;;
+    --clipboard)      clipboard="true"; clipboard_from="flag"; shift ;;
     -*)               log::err "Unknown flag | flag='${1}'"; help; return 1 ;;
     *)
       if [[ -n "${file}" ]]; then
@@ -353,6 +528,12 @@ main() {
 
   # === MASSAGE ===
   format="${format:l}"
+  canvas="${canvas:l}"
+  local canvas_color="${${canvas_color_given#\#}:l}"
+  if [[ "${canvas_color}" == [0-9a-f][0-9a-f][0-9a-f] ]]; then
+    canvas_color="${canvas_color[1]}${canvas_color[1]}${canvas_color[2]}${canvas_color[2]}${canvas_color[3]}${canvas_color[3]}"
+  fi
+  [[ "${canvas}" == "dark" && -z "${canvas_color}" ]] && canvas_color="${DEFAULT_DARK_CANVAS}"
 
   # === VALIDATE ===
   if [[ -z "${file}" ]]; then
@@ -364,32 +545,46 @@ main() {
   if (( ! ${VALID_FORMATS[(Ie)${format}]} )); then
     log::err "Unknown format | format='${format}' valid_formats='${(j:, :)VALID_FORMATS}'"; return 1
   fi
-  check_directive "${file}" || return 1
-  check_contrast "${file}" || return 1
+  if (( ! ${VALID_CANVASES[(Ie)${canvas}]} )); then
+    log::err "Unknown canvas | canvas='${canvas}' valid_canvases='${(j:, :)VALID_CANVASES}'"; return 1
+  fi
+  if [[ "${canvas}" == "light" && -n "${canvas_color}" ]]; then
+    log::err "Canvas color needs the dark canvas | canvas_color_given='${canvas_color_given}' canvas='${canvas}' expected='--canvas dark'"; return 1
+  fi
+  if [[ "${canvas}" == "dark" && "${canvas_color}" != [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] ]]; then
+    log::err "Canvas color is not a hex color | canvas_color_given='${canvas_color_given}' expected='#rgb or #rrggbb'"; return 1
+  fi
+  # A sidecar or render left from an earlier run must not outlive a failure of this one.
+  rm -f -- "${file%.mmd}.${format}.url" "${file%.mmd}.dark.jpg" "${file%.mmd}.light.jpg" "${file%.mmd}.dark-scheme.png"
+  check_directive "${file}" "${canvas}" || return 1
+  check_contrast "${file}" "${canvas_color}" || return 1
 
   # === LOGIC ===
-  local url live_url
-  url="${INK_BASE}$(encode_state "${file}")"
-  live_url="${LIVE_BASE}$(pako_compress "${file}")"
-  check_renders "${url}" || return 1
-  if [[ "${dark_check}" == "true" ]]; then
-    save_dark_canvas_check "${url}" "${file}" || return 1
-    save_dark_scheme_check "${live_url}" "${file}" || return 1
-  fi
+  local theme query ink_state img_url svg_url live_url
+  theme="$(theme_for_canvas "${canvas}")"
+  query="$(canvas_query "${canvas}" "${canvas_color}")"
+  ink_state="$(encode_state "${file}" "${theme}" ink)"
+  img_url="${INK_BASE}${ink_state}${query}"
+  svg_url="${SVG_BASE}${ink_state}${query}"
+  live_url="${LIVE_BASE}$(encode_state "${file}" "${theme}" live)"
+  local render_rc=0
+  check_renders "$(render_url_for_format "${format}" "${img_url}" "${svg_url}")" || render_rc=$?
+  (( render_rc == 0 )) || return "${render_rc}"
 
   if [[ "${validate_only}" == "true" ]]; then
-    log::info "Valid mermaid diagram | file='${file}'"
+    log::info "Valid mermaid diagram | file='${file}' canvas='${canvas}'"
+    run_advisory_checks "${dark_check}" "${canvas}" "${INK_BASE}${ink_state}" "${live_url}" "${file}" || return $?
     return 0
   fi
 
   local output url_file
-  output="$(mint_output "${format}" "${url}" "${live_url}")"
+  output="$(mint_output "${format}" "${img_url}" "${svg_url}" "${live_url}")"
   url_file="${file%.mmd}.${format}.url"
-  printf '%s' "${output}" > "${url_file}"
-
   # Print verbatim so callers relay this exact value — never hand-reproduce the base64.
   echo "${output}"
-  deliver_output "${format}" "${url_file}" "${clipboard}"
+  printf '%s' "${output}" > "${url_file}"
+  run_advisory_checks "${dark_check}" "${canvas}" "${INK_BASE}${ink_state}" "${live_url}" "${file}" || return $?
+  deliver_output "${format}" "${url_file}" "${clipboard}" "${clipboard_from}"
 }
 
 main "${@}"

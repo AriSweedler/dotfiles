@@ -6,7 +6,7 @@
 set -euo pipefail
 
 readonly SCRIPT_DIR="${0:A:h}"
-readonly SKILLS_DIR="${SCRIPT_DIR:h:h}"  # <skill>/bin → skills root
+readonly SKILLS_DIR="${HOME}/.claude/skills"
 
 # --- Logging (source the canonical lib — never re-define log::* inline) ---
 
