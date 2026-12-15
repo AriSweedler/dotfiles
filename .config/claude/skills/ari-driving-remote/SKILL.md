@@ -403,6 +403,27 @@ tmux new-window -d -n claude-homelab -c ~/homelab
 
 `--cmd '…' --no-wait --execute` returns right after typing. Then one capture (`--cmd ''`) per response, telling Ari the last line each time it changes, until the prompt shows; Ctrl-C is his.
 
+### Open a tunnel
+
+`bin/tunnel.zsh` opens an ssh `-L` or `-R` tunnel to a host definition and draws it as `tunnel`'s live portal (the repo at `~/dotfiles/.config/tunnel`; `/ari-dotfile--submodule-tunnel`). It reads `host=` from the definition (refusing `local` and a missing file, naming the value), takes this machine's name from `dotfiles machine-name`, and execs `tunnel open`, which is a dry run unless `--execute`. It runs the `tunnel` the shared flake puts on PATH; without one it falls back to the checkout's dev wrapper, `~/dotfiles/.config/tunnel/bin/tunnel`, and says so in one `[INFO]` line.
+
+The dry run first, by Claude: it prints the grey `# run on <machine>` comment, the raw ssh command and `dry_run=1`, and opens nothing:
+
+```zsh
+zsh $HOME/.claude/skills/ari-driving-remote/bin/tunnel.zsh --host-definition co2 --L --local-port 8080 --remote-port 3000
+```
+
+Then `--execute`, run by Ari in his own pane, never by Claude: the portal holds the terminal for as long as the tunnel is open. It runs unattended once Ari has asked for the tunnel; hand it to him as a click-to-run link (`/ari-driving-tmux`):
+
+```zsh
+zsh $HOME/.claude/skills/ari-driving-remote/bin/tunnel.zsh --host-definition co2 --L --local-port 8080 --remote-port 3000 --execute
+```
+
+- `--L`: a client here hits `localhost:X`; it comes out on the host at `TARGET:Y`. `--R`: a client on the host hits its `localhost:Y`; it comes out here at `TARGET:X`. `--target T` (default `localhost`) is the far end's view of where to connect; a target other than `localhost` draws a third box.
+- ssh runs with `BatchMode=yes`: the host must already take Ari's key (**Setup**). A refused key or a taken port (`ExitOnForwardFailure`) ends the portal at once, with ssh's exit code and stderr logged and a non-zero exit.
+- In the portal: Enter, `c` or a click on the command box copies the one-line command; `k` toggles its key colors; `q`, Esc or Ctrl-C closes the tunnel, and no ssh is left. The comment and command are printed again under the closed portal, so they stay in scrollback.
+- `--preview` draws the portal with no ssh (`tunnel preview`), for showing Ari the diagram first.
+
 ### Add or describe a host
 
 A host never driven before: `--host-definition NAME --host user@host`, plus `--path-prefix ''` on Linux (the default is Homebrew's `/opt/homebrew/bin`) and `--prompt-end` when the prompt does not end in `❯` (**Setup** first: Ari accepts the host key once). The first `--list` writes the definition at once; a `--describe`, `--cmd` or `--put` writes it with `--execute`:
@@ -425,6 +446,7 @@ The host needs tmux, `~/.config/bin/ari-driving` (`/ari-driving-tmux` Setup) and
 
 ## File storage
 
+- `bin/tunnel.zsh` — opens a tunnel to a host definition through `tunnel` (**Open a tunnel**); `--help` lists its flags.
 - `bin/run.zsh` — every host action; `--help` lists the flags and defaults, `--refusal-kinds` the `REFUSED_KIND`s (**The gate**). It needs the logging library from `/ari-skill-shellscripts` and the shared `~/.config/claude/lib/tmux-pane.sh`, and exits without them; a run_log-wrapped `--cmd` also needs `/ari-driving-tmux`'s `lib/wrap.zsh` (that skill owns the form, **The typed text**) and refuses, untyped, without it.
 - `~/.local/share/ari-driving-remote/hosts/<name>` — the host definitions, this machine only, never committed.
 - `~/.local/state/ari-driving-remote/bindings/<definition>/<pane>` — which Claude session owns a pane.
