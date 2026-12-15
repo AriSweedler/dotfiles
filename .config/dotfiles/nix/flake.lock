@@ -136,11 +136,11 @@
     "tunnel": {
       "flake": false,
       "locked": {
-        "lastModified": 1797301651,
-        "narHash": "sha256-7SYNZLt38QKXn2SWiSYTtTCu0xpvGzVwPh2AknqpdcE=",
+        "lastModified": 1797302328,
+        "narHash": "sha256-b7+oXSaY4SwC0d+A3fYgsmhEKfvRHXWS1a0rrv4vfz8=",
         "owner": "AriSweedler",
         "repo": "tunnel",
-        "rev": "6032e2f424f9f8edca5f112f1783eb39f8f0a7e2",
+        "rev": "98e0566f36b0d9dbaaf700adb138b50b4cd8eb79",
         "type": "github"
       },
       "original": {
