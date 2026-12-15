@@ -59,6 +59,7 @@
 .config/run-log/
 .config/superseedr-plus-mcp/
 .config/tmux-oneshot/
+.config/tunnel/
 .config/swiftpm/
 .config/uv/
 .config/zsh/.zcompdump

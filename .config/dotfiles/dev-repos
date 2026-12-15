@@ -24,6 +24,10 @@
 	path = .config/tmux-oneshot
 	url = https://github.com/AriSweedler/tmux-oneshot.git
 	input = tmux-oneshot
+[repo ".config/tunnel"]
+	path = .config/tunnel
+	url = https://github.com/AriSweedler/tunnel.git
+	input = tunnel
 [mirror ".config/ari-zshlib"]
 	path = .config/ari-zshlib
 	url = https://github.com/AriSweedler/ari-zshlib.git

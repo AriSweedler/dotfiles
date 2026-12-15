@@ -21,10 +21,11 @@
     chrome-exoskeleton = { url = "github:AriSweedler/chrome-exoskeleton"; flake = false; };
     run-log = { url = "github:AriSweedler/run-log"; flake = false; };
     tmux-oneshot = { url = "github:AriSweedler/tmux-oneshot"; flake = false; };
+    tunnel = { url = "github:AriSweedler/tunnel"; flake = false; };
   };
 
-  outputs = { self, nixpkgs, nix-darwin, home-manager, plugged, chrome-exoskeleton, run-log, tmux-oneshot }:
-  let devInputs = { inherit plugged chrome-exoskeleton run-log tmux-oneshot; };
+  outputs = { self, nixpkgs, nix-darwin, home-manager, plugged, chrome-exoskeleton, run-log, tmux-oneshot, tunnel }:
+  let devInputs = { inherit plugged chrome-exoskeleton run-log tmux-oneshot tunnel; };
   in {
     darwinModules.default = ./darwin.nix;
     homeModules.default = ./home.nix;

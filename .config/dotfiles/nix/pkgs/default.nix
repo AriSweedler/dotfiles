@@ -6,6 +6,7 @@ let
   self = {
     ari_zshlib = pkgs.callPackage ./ari-zshlib { inherit src; };
     plugged = pkgs.callPackage ./plugged { src = devInputs.plugged; };
+    tunnel = pkgs.callPackage ./tunnel { src = devInputs.tunnel; };
     # The run-log dev repo's own recipe, given this tree's library.
     run-log = pkgs.callPackage "${devInputs.run-log}/package.nix" { zshlib = self.ari_zshlib; };
     # The same for the tmux-oneshot dev repo.

@@ -15,6 +15,7 @@ let
     { dir = "${devInputs.plugged}/skills"; root = ".config/plugged/skills"; }
     { dir = "${devInputs.run-log}/skills"; root = ".config/run-log/skills"; }
     { dir = "${devInputs.tmux-oneshot}/skills"; root = ".config/tmux-oneshot/skills"; }
+    { dir = "${devInputs.tunnel}/skills"; root = ".config/tunnel/skills"; }
   ];
   skillsIn = { dir, ... }:
     lib.optionals (builtins.pathExists dir)

@@ -68,6 +68,7 @@ in
 
     # Ari's own tools, built from their dev repos
     ari.plugged # Rust; IOKit on a Mac, sysfs on Linux
+    ari.tunnel # Rust, libc only: an ssh tunnel's portal (paint, preview, open)
     ari.beads # bd, the issue tracker, at upstream's release rather than nixpkgs' 1.0.3
   ] ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin (with pkgs; [
     # A Mac only; a Linux machine (a NixOS server importing this module) gets the list above.

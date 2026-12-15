@@ -97,7 +97,8 @@
         "nixpkgs": "nixpkgs",
         "plugged": "plugged",
         "run-log": "run-log",
-        "tmux-oneshot": "tmux-oneshot"
+        "tmux-oneshot": "tmux-oneshot",
+        "tunnel": "tunnel"
       }
     },
     "run-log": {
@@ -129,6 +130,22 @@
       "original": {
         "owner": "AriSweedler",
         "repo": "tmux-oneshot",
+        "type": "github"
+      }
+    },
+    "tunnel": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797301651,
+        "narHash": "sha256-7SYNZLt38QKXn2SWiSYTtTCu0xpvGzVwPh2AknqpdcE=",
+        "owner": "AriSweedler",
+        "repo": "tunnel",
+        "rev": "6032e2f424f9f8edca5f112f1783eb39f8f0a7e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "AriSweedler",
+        "repo": "tunnel",
         "type": "github"
       }
     }
