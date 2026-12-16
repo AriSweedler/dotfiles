@@ -8,6 +8,38 @@ function zvm_config() {
   ZVM_NORMAL_MODE_CURSOR=$ZVM_CURSOR_BLOCK
 }
 
+# Sets REPLY to how many characters of $1 Ctrl-W keeps: the last path component goes with its
+# trailing slashes, or the last word when it has no slash. An escaped space (`Li\ Kui`) is part of
+# its word.
+function zle::path_word_edge() {
+  emulate -L zsh
+  local s=" $1"   # a leading blank, so s[i-1] always exists
+  local -i i=$(( ${#1} + 1 ))
+  while (( i > 1 )) && zle::_word_gap "$s" $i; do (( i-- )); done
+  while (( i > 1 )) && [[ "${s[i]}" == / ]]; do (( i-- )); done
+  # The component was only slashes (`cd /`): keep what is before it.
+  if ! { (( i == 1 )) || zle::_word_gap "$s" $i }; then
+    while (( i > 1 )) && [[ "${s[i]}" != / ]] && ! zle::_word_gap "$s" $i; do
+      [[ "${s[i]}" == [[:space:]] ]] && (( i-- ))   # an escaped space: its backslash goes too
+      (( i-- ))
+    done
+  fi
+  REPLY=$(( i - 1 ))
+}
+
+# True when character $2 of $1 is whitespace that no backslash escapes.
+function zle::_word_gap() {
+  [[ "${1[$2]}" == [[:space:]] && "${1[$2-1]}" != '\' ]]
+}
+
+function backward-kill-path-word() {
+  local REPLY
+  zle::path_word_edge "$LBUFFER"
+  (( REPLY < ${#LBUFFER} )) || return 0
+  MARK=$REPLY
+  zle kill-region
+}
+
 function zvm_after_init() {
   fzf::init
 
@@ -17,6 +49,10 @@ function zvm_after_init() {
   }
   zle -N delete-entire-line
   bindkey -M vicmd 'D' delete-entire-line
+
+  # Replaces zvm's own `^W backward-kill-word`, which counts `/` as part of a word.
+  zle -N backward-kill-path-word
+  bindkey -M viins '^W' backward-kill-path-word
 
   # TODO: Can we configure changing the cursor when we enter 'menu select' mode?
 }
