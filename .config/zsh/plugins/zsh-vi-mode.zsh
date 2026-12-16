@@ -9,7 +9,7 @@ function zvm_config() {
 }
 
 # Sets REPLY to how many characters of $1 Ctrl-W keeps: the last path component goes with its
-# trailing slashes, or the last word when it has no slash. An escaped space (`Li\ Kui`) is part of
+# trailing slashes, or the last word when it has no slash. An escaped space (`My\ Disk`) is part of
 # its word.
 function zle::path_word_edge() {
   emulate -L zsh

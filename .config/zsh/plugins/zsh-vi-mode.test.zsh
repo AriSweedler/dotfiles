@@ -28,11 +28,11 @@ function _kept() {
   print -rn -- "${1[1,REPLY]}"
 }
 
-local _p='ls /Volumes/Li\ Kui/media/books'
-_t "trailing slash: one component goes" "${_p}/" "$(_kept "${_p}/ebooks/")"
-_t "no trailing slash: one component goes" "${_p}/" "$(_kept "${_p}/ebooks")"
-_t "an escaped space stays in its component" 'ls /Volumes/' "$(_kept 'ls /Volumes/Li\ Kui/')"
-_t "an escaped space inside the last word" 'ls ' "$(_kept 'ls Li\ Kui')"
+local _p='ls /srv/My\ Disk/a/b'
+_t "trailing slash: one component goes" "${_p}/" "$(_kept "${_p}/c/")"
+_t "no trailing slash: one component goes" "${_p}/" "$(_kept "${_p}/c")"
+_t "an escaped space stays in its component" 'ls /srv/' "$(_kept 'ls /srv/My\ Disk/')"
+_t "an escaped space inside the last word" 'ls ' "$(_kept 'ls My\ Disk')"
 _t "a plain word" 'git commit -m ' "$(_kept 'git commit -m hello')"
 _t "a word with - and _" 'cd ' "$(_kept 'cd foo-bar_baz')"
 _t "trailing blanks go with the word" 'echo ' "$(_kept 'echo a   ')"
@@ -40,12 +40,12 @@ _t "a lone slash" 'cd ' "$(_kept 'cd /')"
 _t "repeated slashes: the separator before stays" 'cd /a//' "$(_kept 'cd /a//b//')"
 _t "the whole buffer" '' "$(_kept 'word')"
 _t "an empty buffer" '' "$(_kept '')"
-local _s="${_p}/ebooks/" _n
+local _s="${_p}/c/" _n
 for _n in 1 2 3 4 5; do _s="$(_kept "$_s")"; done
 _t "five Ctrl-Ws walk back to the root" 'ls /' "$_s"
 
 local _sw=zle::shell_word_edge
-_t "^X^W: the whole path goes" 'ls ' "$(_kept 'ls /Volumes/Li\ Kui/media/books/' $_sw)"
+_t "^X^W: the whole path goes" 'ls ' "$(_kept 'ls /srv/My\ Disk/a/b/' $_sw)"
 _t "^X^W: trailing blanks go with the word" 'echo a ' "$(_kept 'echo a b  ' $_sw)"
 _t "^X^W: the whole buffer" '' "$(_kept '/a/b\ c' $_sw)"
 _t "^X^W: an empty buffer" '' "$(_kept '' $_sw)"
@@ -75,9 +75,9 @@ function _type() {
   zpty -wn _cw "$2"$'\x18r'
   for _n in {1..50}; do [[ -s "$_buf" ]] && break; sleep 0.1; done
 }
-_type SETUP $'ls /Volumes/Li\\ Kui/media/books/ebooks/\x17'
-_t "Ctrl-W typed at the prompt" 'ls /Volumes/Li\ Kui/media/books/' "$(<"$_buf")"
-_type REPORTED $'ls /Volumes/Li\\ Kui/media/books/\x18\x17'
+_type SETUP $'ls /srv/My\\ Disk/a/b/c/\x17'
+_t "Ctrl-W typed at the prompt" 'ls /srv/My\ Disk/a/b/' "$(<"$_buf")"
+_type REPORTED $'ls /srv/My\\ Disk/a/b/\x18\x17'
 _t "Ctrl-X Ctrl-W typed at the prompt" 'ls ' "$(<"$_buf")"
 zpty -d _cw
 rm -f "$_buf"
