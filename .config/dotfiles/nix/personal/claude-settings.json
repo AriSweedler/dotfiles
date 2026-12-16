@@ -95,5 +95,8 @@
       "**Org-specific CLIs**: bd (beads issue tracker), bin/lab, bin/vault, bin/doctor.sh, bin/compile, bin/cloudflare-setup.sh — routine under this repo's bin/ prefix",
       "**Routine under this repo's bin/ prefix**: scripts in bin/ (lab, vault, doctor.sh, compile, cloudflare-setup.sh, typecheck.sh, cloudflare-allowlist.sh) are this project's own tooling"
     ]
+  },
+  "enabledPlugins": {
+    "lua-lsp@claude-plugins-official": true
   }
 }
