@@ -16,8 +16,21 @@ function brew_prefix() {
 }
 
 if prefix="$(brew_prefix)"; then
-  # Get homebrew set up (sets env variables, including PATH & MANPATH)
-  eval "$("${prefix}/bin/brew" shellenv)"
+  # brew shellenv takes ~27ms; cache it until brew itself changes.
+  zmodload -F zsh/stat b:zstat
+  zstat -A brew_stat +mtime "${prefix}/bin/brew"
+  brew_mtime="${brew_stat[1]}"
+  brew_cache="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/brew-shellenv.zsh"
+  brew_cached=""
+  [[ -r "${brew_cache}" ]] && read -r brew_cached < "${brew_cache}"
+  if [[ "${brew_cached}" != "# brew=${prefix}/bin/brew:${brew_mtime}" ]]; then
+    mkdir -p "${brew_cache:h}"
+    brew_tmp="${brew_cache}.tmp.$$"
+    { print -r -- "# brew=${prefix}/bin/brew:${brew_mtime}"; "${prefix}/bin/brew" shellenv } > "${brew_tmp}" || { rm -f "${brew_tmp}"; return 1; }
+    mv -f "${brew_tmp}" "${brew_cache}"
+  fi
+  source "${brew_cache}"
+  unset brew_stat brew_mtime brew_cache brew_cached brew_tmp
   # brew shellenv exports FPATH; keep the fpath this shell's own.
   typeset -g +x FPATH
 
