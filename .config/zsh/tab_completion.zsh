@@ -22,48 +22,53 @@ zstyle ':completion:*' list-colors 'ma=30;46'  # Black text on cyan background
 
 # 3) Tell the completion subsystem to use the following files
 ZCACHE="${XDG_CACHE_HOME:-$HOME/.cache}/zsh"
-mkdir -p "${ZCACHE}"
+[[ -d "${ZCACHE}" ]] || mkdir -p "${ZCACHE}"
 zstyle ':completion:*' cache-path "${ZCACHE}/zcompcache"
-compinit -d "${ZCACHE}/zcompdump-$ZSH_VERSION"
-unset ZCACHE
+# -C skips compaudit's scan of every file in fpath; delete the dump to rebuild it after adding
+# completion files.
+zcompdump="${ZCACHE}/zcompdump-$ZSH_VERSION"
+if [[ -r "${zcompdump}" ]]; then
+  compinit -C -d "${zcompdump}"
+else
+  compinit -d "${zcompdump}"
+fi
+unset ZCACHE zcompdump
 
-# 4) Initialize the tab completion subsystem
-compinit
-# autoload -U +X bashcompinit && bashcompinit
-
-# 5) Register my autoloadable functions and completions (ZDOTDIR)
+# 4) Register my autoloadable functions and completions (ZDOTDIR)
 fpath=("$ZDOTDIR/functions" $fpath)
-while IFS= read -r fxn; do
+for fxn in "${ZDOTDIR}/functions"/*(N-.:t); do
   autoload -z "$fxn"
-done < <(find -L "${ZDOTDIR}/functions" -type f -exec basename {} \;)
+done
 
 fpath=("$ZDOTDIR/completions" $fpath)
-while IFS= read -r comp_fxn; do
+for comp_fxn in "${ZDOTDIR}/completions"/*(N-.:t); do
   autoload -z "$comp_fxn"
   if [ -x "$comp_fxn" ]; then
     log::warn "Completion function is not executable | comp_fxn='$comp_fxn'"
     continue
   fi
   compdef "$comp_fxn" "${comp_fxn#_}"
-done < <(find -L "${ZDOTDIR}/completions" -type f -exec basename {} \;)
+done
 
-# 6) Register my autoloadable functions and completions (local)
+# 5) Register my autoloadable functions and completions (local)
 local_functions="$XDG_DATA_HOME/zsh/functions"
 if [ -d "${local_functions}" ]; then
   fpath=("${local_functions}" $fpath)
-  while IFS= read -r fxn; do
+  for fxn in "${local_functions}"/*(N-.:t); do
     autoload -z "$fxn"
-  done < <(find -L "${local_functions}" -type f -exec basename {} \;)
+  done
 fi
 
 local_completions="$XDG_DATA_HOME/zsh/completions"
 if [ -d "${local_completions}" ]; then
   fpath=("${local_completions}" $fpath)
-  while IFS= read -r comp_fxn; do
+  for comp_fxn in "${local_completions}"/*(N-.:t); do
     autoload -z "$comp_fxn"
     compdef "$comp_fxn" "${comp_fxn#_}"
-  done < <(find -L "${local_completions}" -type f -exec basename {} \;)
+  done
 fi
+
+typeset -gU fpath
 
 # 7) Complete ~/.ssh/config hosts for ssh, scp, sftp and rsync
 #

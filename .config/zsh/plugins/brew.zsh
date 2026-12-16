@@ -18,6 +18,8 @@ function brew_prefix() {
 if prefix="$(brew_prefix)"; then
   # Get homebrew set up (sets env variables, including PATH & MANPATH)
   eval "$("${prefix}/bin/brew" shellenv)"
+  # brew shellenv exports FPATH; keep the fpath this shell's own.
+  typeset -g +x FPATH
 
   # Move the fpath prepending that 'brew shellenv' did - move it to the end
   local my_path="${prefix}/share/zsh/site-functions"

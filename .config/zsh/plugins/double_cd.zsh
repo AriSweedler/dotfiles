@@ -94,14 +94,24 @@ function double_cd::expand() {
 
 ############################### Definition ###############################
 
-# Input: a word x. Return 0 when c<x> and cc<x> are free; else print why and return 1.
+# Input: a word x. Return 0 when c<x> and cc<x> are free; else set REPLY to why and return 1.
 function double_cd::_clash() {
-  local x="${1}" fn w
-  if [[ ! "${x}" =~ '^[A-Za-z0-9_-]+$' ]]; then print -r -- "bad name"; return 1; fi
-  if (( ${DOUBLE_CD_RESERVED[(Ie)${x}]} )); then print -r -- "reserved"; return 1; fi
-  if [[ -n "${DOUBLE_CD_NAME_OF[${x}]:-}" ]]; then print -r -- "already used by ${DOUBLE_CD_NAME_OF[${x}]}"; return 1; fi
+  local x="${1}" fn kind
+  REPLY=""
+  if [[ ! "${x}" =~ '^[A-Za-z0-9_-]+$' ]]; then REPLY="bad name"; return 1; fi
+  if (( ${DOUBLE_CD_RESERVED[(Ie)${x}]} )); then REPLY="reserved"; return 1; fi
+  if [[ -n "${DOUBLE_CD_NAME_OF[${x}]:-}" ]]; then REPLY="already used by ${DOUBLE_CD_NAME_OF[${x}]}"; return 1; fi
   for fn in "c${x}" "cc${x}"; do
-    if w="$(whence -w -- "${fn}")"; then print -r -- "${fn} is already a ${w#*: }"; return 1; fi
+    if (( ${+functions[${fn}]} )); then kind=function
+    elif (( ${+builtins[${fn}]} )); then kind=builtin
+    elif (( ${+aliases[${fn}]} )); then kind=alias
+    elif (( ${+reswords[${fn}]} )); then kind="reserved word"
+    elif (( ${+commands[${fn}]} )); then kind=command
+    elif (( ${+parameters[${fn}]} )); then kind=parameter
+    else continue
+    fi
+    REPLY="${fn} is already a ${kind}"
+    return 1
   done
   return 0
 }
@@ -116,21 +126,21 @@ function double_cd::define() {
   DOUBLE_CD_SRC=() DOUBLE_CD_NAME_OF=() DOUBLE_CD_ORDER=() DOUBLE_CD_PICKER=() DOUBLE_CD_IGNORE=()
   DOUBLE_CD_WINDOW=()
 
-  local name kind dir text aliases src picker ignore window why x
+  local name kind dir text aliases src picker ignore window x
   local -a words=() fns=()
   while IFS=$'\x1f' read -r name kind dir text aliases src picker ignore window; do
-    if ! why="$(double_cd::_clash "${name}")"; then
-      log::warn "Skipping double_cd entry | name='${name}' src='${src}' why='${why}'"
+    if ! double_cd::_clash "${name}"; then
+      log::warn "Skipping double_cd entry | name='${name}' src='${src}' why='${REPLY}'"
       continue
     fi
     DOUBLE_CD_NAME_OF[${name}]="${name}"
     words=("${name}")
     for x in ${(s:,:)aliases}; do
-      if why="$(double_cd::_clash "${x}")"; then
+      if double_cd::_clash "${x}"; then
         DOUBLE_CD_NAME_OF[${x}]="${name}"
         words+=("${x}")
       else
-        log::warn "Skipping double_cd alias | name='${name}' alias='${x}' why='${why}'"
+        log::warn "Skipping double_cd alias | name='${name}' alias='${x}' why='${REPLY}'"
       fi
     done
     DOUBLE_CD_ORDER+=("${name}")
@@ -461,8 +471,8 @@ function double_cd::new() {
   if [[ -z "${name}" ]]; then
     name="$(double_cd::_ask name --placeholder "homelab: defines chomelab and cchomelab")" || { log::warn "Cancelled"; return 1; }
   fi
-  if ! why="$(double_cd::_clash "${name}")"; then
-    log::err "Cannot add entry | name='${name}' why='${why}'"
+  if ! double_cd::_clash "${name}"; then
+    log::err "Cannot add entry | name='${name}' why='${REPLY}'"
     return 1
   fi
   if [[ -z "${dir}" ]]; then
@@ -480,12 +490,17 @@ function double_cd::new() {
     aliases+=(${(s:,:)${more// /}})
   fi
   for x in "${aliases[@]}"; do
-    why="same as the name"
-    if [[ "${x}" == "${name}" ]] || ! why="$(double_cd::_clash "${x}")" || (( ${aliases[(Ie)${x}]} != ${aliases[(ie)${x}]} )); then
-      [[ -z "${why}" ]] && why="listed twice"
-      log::err "Cannot add alias | name='${name}' alias='${x}' why='${why}'"
-      return 1
+    if [[ "${x}" == "${name}" ]]; then
+      why="same as the name"
+    elif ! double_cd::_clash "${x}"; then
+      why="${REPLY}"
+    elif (( ${aliases[(Ie)${x}]} != ${aliases[(ie)${x}]} )); then
+      why="listed twice"
+    else
+      continue
     fi
+    log::err "Cannot add alias | name='${name}' alias='${x}' why='${why}'"
+    return 1
   done
   (( window_set )) || window="cc: ${aliases[1]:-${name}}"
   if (( interactive )); then

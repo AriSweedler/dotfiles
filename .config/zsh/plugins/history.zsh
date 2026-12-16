@@ -6,7 +6,7 @@ setopt HIST_EXPIRE_DUPS_FIRST # delete duplicates first when HISTFILE size excee
 setopt EXTENDED_HISTORY       # Add timestamps to history files
 setopt HIST_REDUCE_BLANKS     # Trim silly whitespace from history
 export HISTFILE="$XDG_STATE_HOME/zsh/history"
-mkdir -p "$(dirname "$HISTFILE")"
+[[ -d "${HISTFILE:h}" ]] || mkdir -p "${HISTFILE:h}"
 export HISTSIZE=500000
 export SAVEHIST=$HISTSIZE
 

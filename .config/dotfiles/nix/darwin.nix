@@ -3,6 +3,10 @@
 {
   imports = [ ./macos.nix ];
 
+  # compinit runs once, with -C, in ~/.config/zsh/tab_completion.zsh; the global call scanned
+  # every file in fpath on every shell.
+  programs.zsh.enableGlobalCompInit = false;
+
   # nix-darwin's /etc/zshenv runs set-environment, whose `export PATH=` replaces the caller's
   # PATH, in every zsh. Keep macOS's contract instead: a non-interactive script keeps the PATH
   # it was given (launchd jobs, the dotfiles test world's shims); only interactive and login

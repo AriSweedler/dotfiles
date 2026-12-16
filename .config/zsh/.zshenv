@@ -6,3 +6,8 @@
 # this, `log show` in a script or a `zsh -c` hits the builtin and dies with
 # "too many arguments" instead of reaching /usr/bin/log.
 disable log
+
+# /etc/zshenv prepends the Nix profiles' fpath on every interactive shell, and brew shellenv
+# exports FPATH, so without this each child shell inherits the previous copy and adds another.
+typeset -gU fpath
+typeset -g +x FPATH
