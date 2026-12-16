@@ -27,18 +27,33 @@ function zle::path_word_edge() {
   REPLY=$(( i - 1 ))
 }
 
+# Sets REPLY to how many characters of $1 Ctrl-X Ctrl-W keeps: the whole last shell word goes,
+# slashes and escaped spaces included, with the blanks after it.
+function zle::shell_word_edge() {
+  emulate -L zsh
+  local s=" $1"
+  local -i i=$(( ${#1} + 1 ))
+  while (( i > 1 )) && zle::_word_gap "$s" $i; do (( i-- )); done
+  while (( i > 1 )) && ! zle::_word_gap "$s" $i; do (( i-- )); done
+  REPLY=$(( i - 1 ))
+}
+
 # True when character $2 of $1 is whitespace that no backslash escapes.
 function zle::_word_gap() {
   [[ "${1[$2]}" == [[:space:]] && "${1[$2-1]}" != '\' ]]
 }
 
-function backward-kill-path-word() {
+# Kills from the edge function $1 computes on LBUFFER to the cursor, into the kill ring.
+function zle::_kill_back_to() {
   local REPLY
-  zle::path_word_edge "$LBUFFER"
+  "$1" "$LBUFFER"
   (( REPLY < ${#LBUFFER} )) || return 0
   MARK=$REPLY
   zle kill-region
 }
+
+function backward-kill-path-word() { zle::_kill_back_to zle::path_word_edge }
+function backward-kill-shell-word() { zle::_kill_back_to zle::shell_word_edge }
 
 function zvm_after_init() {
   fzf::init
@@ -53,6 +68,8 @@ function zvm_after_init() {
   # Replaces zvm's own `^W backward-kill-word`, which counts `/` as part of a word.
   zle -N backward-kill-path-word
   bindkey -M viins '^W' backward-kill-path-word
+  zle -N backward-kill-shell-word
+  bindkey -M viins '^X^W' backward-kill-shell-word
 
   # TODO: Can we configure changing the cursor when we enter 'menu select' mode?
 }
