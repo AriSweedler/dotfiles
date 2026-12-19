@@ -1,11 +1,11 @@
 ---
 name: ari-driving
-description: "Entrypoint for driving Ari's terminals: anything Ari should run, or that Claude runs in a terminal Ari watches. Routes to ari-driving-tmux for a pane on this machine (click-to-type and click-to-run links, run_log captures, fenced handoffs, the clipboard) or ari-driving-remote for a host over ssh (his laptop, a Pi, any host with tmux), and itself hands Ari short commands to retype on a machine with no ssh and no tmux (an installer console). Use when Ari says \"ari-driving\", \"type it into my pane\", \"pane 2.4\", \"run this on my laptop\", \"send-keys\", \"never press enter\", names a console only his keyboard reaches, or Claude needs Ari to run a command and read its output back. Never raw tmux send-keys; never pbcopy unless Ari asks."
+description: "Entrypoint for driving Ari's terminals: anything Ari should run, or that Claude runs in a terminal Ari watches. Routes to ari-driving-tmux for a pane on this machine (click-to-type and click-to-run links, run_log captures, fenced handoffs, the clipboard) or ari-driving-remote for a host over ssh (his laptop, a Pi, any host with tmux), and itself hands Ari short commands to retype on a machine with no ssh and no tmux (an installer console). A session another of Ari's Claude sessions, `duet`, drives over Remote Control also loads ari-driving-duet for the handshake, reports and context sharing; its pane work still routes here. Use when Ari says \"ari-driving\", \"type it into my pane\", \"pane 2.4\", \"run this on my laptop\", \"send-keys\", \"never press enter\", names a console only his keyboard reaches, or Claude needs Ari to run a command and read its output back. Never raw tmux send-keys; never pbcopy unless Ari asks."
 ---
 
 # Driving
 
-Routes a request to the one sibling that reaches the terminal. Each sibling is `ari-driving-<route>`: `tmux` for a pane on this machine, by a link Ari clicks; `remote` for a pane on another host, over ssh. A machine neither reaches, with no ssh and no tmux, is the `hand-typed` route: no sibling, Ari retypes each command from chat in the form **Who runs a command** gives.
+Routes a request to the one sibling that reaches the terminal. Each sibling is `ari-driving-<route>`: `tmux` for a pane on this machine, by a link Ari clicks; `remote` for a pane on another host, over ssh. A machine neither reaches, with no ssh and no tmux, is the `hand-typed` route: no sibling, Ari retypes each command from chat in the form **Who runs a command** gives. A *protocol sibling* governs who drives the session, not which terminal: `/ari-driving-duet` owns a session `duet` (another of Ari's Claude sessions) drives over Remote Control, and its pane work still routes through `tmux` or `remote` here.
 
 ## Rules
 
@@ -99,4 +99,4 @@ The first line of the reply is the route with its evidence: `Route: tmux (Ari sa
 
 ## Adding a route
 
-A new route that Claude reaches by script (a browser) gets its own sibling, `ari-driving-<route>`, and a row in **Identify the route**; one only Ari's hands reach, like `hand-typed`, gets a row and its hand-off form in **Who runs a command**, no sibling.
+A new route that Claude reaches by script (a browser) gets its own sibling, `ari-driving-<route>`, and a row in **Identify the route**; one only Ari's hands reach, like `hand-typed`, gets a row and its hand-off form in **Who runs a command**, no sibling. A new protocol sibling, like `ari-driving-duet`, is named in the opening paragraph and the description, never as a row: its session still picks a route here per request.
