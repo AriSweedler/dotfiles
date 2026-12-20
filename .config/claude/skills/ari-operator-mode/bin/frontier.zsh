@@ -6,7 +6,7 @@
 # line) is waited for, within one capture-wide budget; anything else busy there is a cut-off. The two
 # markers bin/pending.zsh and bin/away.zsh keep (his typed row, his announced absence) are read as the
 # defaults of --pending and --away. One bd workspace can hold several sessions' epics, so a first read
-# maps every open bead to its parent and every bd section keeps only the --scope epics and their
+# maps every open bead to its parent and every bd section keeps only the --scope roots and their
 # descendants; without --scope, a workspace that holds an open epic is refused (exit 4) and nothing is
 # written. Run: zsh $HOME/.claude/skills/ari-operator-mode/bin/frontier.zsh --help
 
@@ -39,13 +39,11 @@ readonly ID_PREFIX_DEFAULT='beads'          # the bead id prefix when no bd JSON
 readonly REFUSED_KIND_PREFIX='REFUSED_KIND: '   # run.zsh's 75 or 77 prints it on the line right after REFUSED: (/ari-driving-remote › The gate)
 readonly SCOPE_STATUSES='open,in_progress,hooked,blocked,deferred'   # every status a briefing section can list; closed beads are never mapped
 readonly EXIT_SCOPE_NEEDED=4
-# Whether a bead id is one of the scope ids or descends from one: the id itself, a hierarchical child
-# id (beads-xy9.6.1 under beads-xy9, which holds even when a parent between them is closed and so not
-# mapped), or a parent chain through the map that reaches one (a bead joined to the epic after it was
-# created keeps its own id). The limit stops a parent cycle.
-readonly SCOPE_JQ_DEF='def inscope($e; $m): . as $id
-  | [limit(64; $id | recurse(($m[.] // {}).parent // empty))]
-  | any(.[]; . as $a | any($e[]; . as $x | $a == $x or ($a | startswith($x + "."))));'
+# The scope walk (inscope) and a claim's holder come from /ari-bead-driven-development's lib/scope.jq,
+# the one copy; every section's jq passes -L SCOPE_LIB_DIR and opens with SCOPE_JQ_INCLUDE. A parent
+# missing from the bead map (a closed one) ends the walk here, so only a hierarchical id reaches past it.
+readonly SCOPE_LIB_DIR="${ARI_BEAD_SCOPE_LIB:-${SKILLS_DIR}/ari-bead-driven-development/lib}"   # tests point it at a stub
+readonly SCOPE_JQ_INCLUDE='include "scope"; '
 
 # --- Prerequisites ---
 
@@ -60,6 +58,12 @@ check_prerequisites() {
   done
   if (( ${#missing} > 0 )); then
     log::err "Missing required commands | missing='${(j:, :)missing}'"
+    return 1
+  fi
+  # Exercised, not just found: a scope.jq that does not compile or lacks a def would fail every
+  # scoped section as if bd's output were bad.
+  if ! jq -n -L "${SCOPE_LIB_DIR}" "${SCOPE_JQ_INCLUDE}"'("x" | inscope([]; {})), ({} | holder(""))' >/dev/null 2>&1; then
+    log::err "The parent's scope lib is missing, does not compile, or lacks inscope or holder | path='${SCOPE_LIB_DIR}/scope.jq' hint='Claude fixes it: commit ari-bead-driven-development lib/scope.jq and run dotfiles switch, or set ARI_BEAD_SCOPE_LIB; never a local copy'"
     return 1
   fi
 }
@@ -79,7 +83,7 @@ ${c_bold}Where the state lives:${c_rst}
 
 ${c_bold}Options:${c_rst}
   --beads DIR             the bd workspace (default: ~/beads); every call is bd -C DIR, never cd
-  --scope IDS             this session's epics, comma-separated (a loose bead it filed counts as one): every bd
+  --scope IDS             this session's scope roots (/ari-bead-driven-development › Scope), comma-separated: every bd
                           section keeps only them and their descendants; 'all' keeps every bead. Without it, a
                           workspace that holds an open epic is refused with exit ${EXIT_SCOPE_NEEDED} and nothing is written
   --repo PATH             the project checkout on the host (default: none; host_git is skipped)
@@ -105,6 +109,7 @@ ${c_bold}Options:${c_rst}
                           only PREFIX-xxx tokens count as ids in bd's text output, so a hyphenated word never does
   --prompt-end TEXT       what the host's idle prompt line ends with (default: ${PROMPT_GLYPH_DEFAULT}; run.zsh --hosts prints each host's)
   --run-zsh PATH          the run.zsh to drive the pane with (default: the driving-remote skill's; tests pass a fake)
+  ARI_BEAD_SCOPE_LIB      env: the directory holding /ari-bead-driven-development's scope.jq (default: ${SCOPE_LIB_DIR})
   -h, --help              this help
 
 ${c_bold}Output:${c_rst} key=value lines on stdout: dir= (the folder), json= (its frontier.json), cut_off=
@@ -122,7 +127,7 @@ ${c_bold}Output:${c_rst} key=value lines on stdout: dir= (the folder), json= (it
   counts only edges whose two beads are in scope, and deferred.count only the scope's beads. host_git and
   local_git hold {dirty, own, log}: own is the dirty entries --own-paths names. Each ready and in_progress row
   carries labels (bd's, [] when none; needs-advisor and advisor-planned mark the advisor gate) and holder:
-  self (its assignee is claude:\$CLAUDE_CODE_SESSION_ID, this session's actor), none (unassigned) or other
+  self (its assignee is claude:\$CLAUDE_CODE_SESSION_ID, this session's actor), none (unassigned or empty) or other
   (another session's claude:<uuid>, a bare claude, anyone else). A section that could not be read holds
   {"error": "<why>"}; one the cut-off kept unread holds {"unread": true}. A crash after the reads
   still writes the JSON, the unfinished sections as errors.
@@ -673,18 +678,19 @@ json_part() { print -r -- "${1}" | awk 'f || /^[[:space:]]*[\[{]/ { f=1; print }
 # A bd JSON list trimmed to the fields a briefing uses and kept to the scope (a bead's own parent is a
 # hop even when the map lacks it); [] for empty output; an error object when the command failed or did
 # not print an array. Runs in a command substitution, so it sets no globals.
-# Each row carries labels ([] when bd lists none) and holder: "self" when its assignee is this session's
-# actor, "none" when unassigned, else "other" (another session's claude:<uuid>, a bare claude, anyone else).
-# Globals: scope_jq_args, SCOPE_JQ_DEF, SESSION_ACTOR
+# Each row carries labels ([] when bd lists none) and holder, scope.jq's: "self" when its assignee is this
+# session's actor, "none" when unassigned or empty, else "other" (another session's claude:<uuid>, a bare
+# claude, anyone else).
+# Globals: scope_jq_args, SCOPE_LIB_DIR, SCOPE_JQ_INCLUDE, SESSION_ACTOR
 # Arguments: $1 = raw output; $2 = rc; $3 = why the read failed, if it did
 #######################################
 bead_list() {
   local raw="${1}" rc="${2}" why="${3}" trimmed
   if (( rc != 0 )); then json_error "${why:-"command failed (rc ${rc}): $(last_line "${raw}")"}"; return 0; fi
   if [[ -z "${raw//[[:space:]]/}" ]]; then print -r -- '[]'; return 0; fi
-  if trimmed="$(json_part "${raw}" | jq -ce --arg actor "${SESSION_ACTOR}" "${scope_jq_args[@]}" "${SCOPE_JQ_DEF}"'
+  if trimmed="$(json_part "${raw}" | jq -ce -L "${SCOPE_LIB_DIR}" --arg actor "${SESSION_ACTOR}" "${scope_jq_args[@]}" "${SCOPE_JQ_INCLUDE}"'
       if type == "array" then [.[] | {id, title, priority, type: (.issue_type // .type // null), parent: (.parent // null), labels: (.labels // []), assignee: (.assignee // null), updated_at: (.updated_at // null)}
-          | . + {holder: (if .assignee == null then "none" elif $actor != "" and .assignee == $actor then "self" else "other" end)}]
+          | . + {holder: holder($actor)}]
         | if $scoped then map(select(. as $b | .id | inscope($e; $m + (if $b.parent then {($b.id): {parent: $b.parent}} else {} end)))) else . end
       else error("not an array") end' 2>/dev/null)"; then
     print -r -- "${trimmed}"
@@ -707,13 +713,13 @@ first_chars() { print -r -- "${1}" | awk '{ s = s $0 " " } END { print substr(s,
 # block says `Status: deferred` is listed under deferred_ids, not ids: deferred is never a row. A block
 # runs from its id line to the next; in scope, text keeps the lines before the first block (the summary
 # count rewritten to the blocks kept) and the blocks whose id is in scope.
-# Globals: id_prefix, scope_jq_args, SCOPE_JQ_DEF
+# Globals: id_prefix, scope_jq_args, SCOPE_LIB_DIR, SCOPE_JQ_INCLUDE
 # Arguments: $1 = raw output; $2 = rc; $3 = why the read failed, if it did
 #######################################
 text_section() {
   local raw="${1}" rc="${2}" why="${3}" prefix="${id_prefix:-${ID_PREFIX_DEFAULT}}"
   if (( rc != 0 )); then json_error "${why:-"command failed (rc ${rc}): $(last_line "${raw}")"}"; return 0; fi
-  jq -cn --arg t "${raw}" --arg p "${prefix}" "${scope_jq_args[@]}" "${SCOPE_JQ_DEF}"'
+  jq -cn -L "${SCOPE_LIB_DIR}" --arg t "${raw}" --arg p "${prefix}" "${scope_jq_args[@]}" "${SCOPE_JQ_INCLUDE}"'
     ($t | split("\n")) as $lines
     | ("^\\s*(\\[P[0-9]\\]\\s+)?(?<id>" + $p + "-[a-z0-9]{2,}(\\.[0-9]+)*)(\\s|:|$)") as $re
     | "^[^a-z0-9]*[A-Za-z][A-Za-z -]*\\((?<n>[0-9]+)( found)?\\):?\\s*$" as $summary
@@ -741,7 +747,7 @@ text_section() {
 # opens with those words; a title that mentions them is not one). In scope they are read from the kept
 # blocks only, and a blocker outside the scope is dropped: an edge counts when both its beads are in scope;
 # the text names such a blocker "a bead outside the scope", so no section holds another session's id.
-# Globals: scope_jq_args, SCOPE_JQ_DEF
+# Globals: scope_jq_args, SCOPE_LIB_DIR, SCOPE_JQ_INCLUDE
 # Arguments: $1 = raw output; $2 = rc; $3 = why the read failed, if it did
 #######################################
 blocked_section() {
@@ -752,7 +758,7 @@ blocked_section() {
   blockers="$(print -r -- "${base}" | jq -r '.text' \
     | awk 'tolower($0) ~ /^[[:space:]]*blocked by/ { s=$0; sub(/^[[:space:]]*[Bb]locked by[^:\[]*[:\[][[:space:]]*/, "", s); gsub(/[\]\[]/, "", s); n=split(s, ids, /[,[:space:]]+/); for (i=1; i<=n; i++) if (ids[i] ~ /^[a-z]+-[a-z0-9.]+$/) c[ids[i]]++ } END { for (k in c) printf "%s\t%d\n", k, c[k] }' \
     | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t")) | map({key: .[0], value: (.[1] | tonumber)}) | from_entries')"
-  jq -cn --argjson b "${base}" --argjson k "${blockers}" --arg p "${id_prefix:-${ID_PREFIX_DEFAULT}}" "${scope_jq_args[@]}" "${SCOPE_JQ_DEF}"'
+  jq -cn -L "${SCOPE_LIB_DIR}" --argjson b "${base}" --argjson k "${blockers}" --arg p "${id_prefix:-${ID_PREFIX_DEFAULT}}" "${scope_jq_args[@]}" "${SCOPE_JQ_INCLUDE}"'
     if ($scoped | not) then $b + {blockers: $k}
     else $b + {blockers: ($k | with_entries(select(.key | inscope($e; $m)))),
                text: ($b.text | split("\n") | map(if test("^\\s*[Bb]locked by") then
@@ -782,14 +788,14 @@ git_section() {
 #######################################
 # {count} from a bd JSON list, counting only the scope's beads in scope; 0 for empty output; an error
 # object otherwise.
-# Globals: scope_jq_args, SCOPE_JQ_DEF
+# Globals: scope_jq_args, SCOPE_LIB_DIR, SCOPE_JQ_INCLUDE
 # Arguments: $1 = raw output; $2 = rc; $3 = why the read failed, if it did
 #######################################
 count_section() {
   local raw="${1}" rc="${2}" why="${3}" n
   if (( rc != 0 )); then json_error "${why:-"command failed (rc ${rc}): $(last_line "${raw}")"}"; return 0; fi
   if [[ -z "${raw//[[:space:]]/}" ]]; then print -r -- '{"count": 0}'; return 0; fi
-  if n="$(json_part "${raw}" | jq -e "${scope_jq_args[@]}" "${SCOPE_JQ_DEF}"'
+  if n="$(json_part "${raw}" | jq -e -L "${SCOPE_LIB_DIR}" "${scope_jq_args[@]}" "${SCOPE_JQ_INCLUDE}"'
       if type == "array" then
         (if $scoped then map(select(. as $b | .id | inscope($e; $m + (if $b.parent then {($b.id): {parent: $b.parent}} else {} end)))) else . end) | length
       else error("not an array") end' 2>/dev/null)"; then

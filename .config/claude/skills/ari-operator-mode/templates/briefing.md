@@ -40,11 +40,11 @@ Where the tracker is (`beads_dir` on `host_definition`, then `(machine <name>)` 
 One sentence per bullet, at most six; a section that is empty has no bullet; when more would fill, drop the `health` bullet, then the `blocked` and `deferred` bullet (the header and the trailing line carry its counts), never the `scope` bullet. An empty tracker (every `bd` section empty) is one bullet, "The tracker holds nothing ready, in progress, blocked, deferred or waiting on you.", and the header `**State right now**` is left out:
 
 - `ready`: the count (epics included) and the first bead that is not an epic (`type` `epic`), in Row triage's sort, as id, title and priority, then its advisor mark (`SKILL.md › Reference › Terms` › advisor-gated: "needs an advisor's plan" or "an advisor accepts its proof"), then "N more need an advisor's plan" when other ready beads carry `needs-advisor`; the count alone when every one is an epic.
-- `in_progress`: each bead as id, title and holder, "held by this session" for `holder` `self`, "held by another session" for `other` (a bare `claude` or a `claude:<uuid>` that is not this session's) and the assignee itself when it is a person, then its advisor mark; one that `stale` lists says so.
+- `in_progress`: each bead as id, title and holder, "held by this session" for `holder` `self`, "held by another session" for `other` (a bare `claude` or a `claude:<uuid>` that is not this session's), "held by no one" for `none` (a released claim) and the assignee itself when it is a person, then its advisor mark; one that `stale` lists says so.
 - `human`: the count (the header's, "mine" gates included) and each id with its title (the text after the id up to the first `: `), a gate whose act Claude's tools can perform marked "mine"; `deferred_ids` are not counted.
 - `blocked` and `deferred`: one bullet, counts only; the ids go in the trailing line.
 - `host_git` and `local_git`: one bullet. For the host: "clean" when `dirty` is empty; else the `own` paths by name, then the other `dirty` entries as "N uncommitted edits not listed as this session's", never by path. Then its three latest commits as hash and subject. Then this Mac's head and dirt the same way, only when its head differs from the host's or its `dirty` is non-empty.
-- `scope`: a bullet only for `unknown` ("`<id>` is no open bead in this workspace (a typo, or a closed epic); only its open children with its id in theirs are shown.") or `error` ("The bead map could not be read: <why>; a bead joined to the epic after it was created may be missing.").
+- `scope`: a bullet only for `unknown` ("`<id>` is no open bead in this workspace (a typo, or a closed bead); only its open children with its id in theirs are shown.") or `error` ("The bead map could not be read: <why>; a bead joined under a root after it was created may be missing.").
 - `health`: "<command> has not been run this capture" when `ran` is false; no bullet when `command` is null.
 - A section holding `{"error": …}`: "`<section>` could not be read: <why>"; one with `precondition: true` is said once for all of them.
 
@@ -93,7 +93,7 @@ A question only when something waits on him; then one sentence saying what a no 
 | row 1 not typed: another agent uses the pane | none: the key already says it is typed when the pane is free |
 | no row | none: the reply ends "Your next message reads again, and `stop operator mode` leaves." |
 
-The one-line replies a question may also take: "Which bead or row?", "What is wrong?", "Fixed?", "Which pane holds the tracker?", "Which epic is this session's?", "Name an epic, or `stop operator mode`?", and the cut-off and waiting lines `brief.zsh` prints. **NEVER another question, and NEVER one whose yes only starts work** (`SKILL.md › Rules › What he said is not asked again`). A form that loses keeps its row or step pending; a yes answers only the form asked. A bead title that holds a question mark is paraphrased as a statement, anywhere in the reply.
+The one-line replies a question may also take: "Which bead or row?", "What is wrong?", "Fixed?", "Which pane holds the tracker?", "Which epic is this session's?", "Name a bead, or `stop operator mode`?", and the cut-off and waiting lines `brief.zsh` prints. **NEVER another question, and NEVER one whose yes only starts work** (`SKILL.md › Rules › What he said is not asked again`). A form that loses keeps its row or step pending; a yes answers only the form asked. A bead title that holds a question mark is paraphrased as a statement, anywhere in the reply.
 
 ## Not in this capture
 

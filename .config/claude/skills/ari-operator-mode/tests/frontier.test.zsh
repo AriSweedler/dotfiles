@@ -87,9 +87,19 @@ mkdir -p "${T}/actors"
 cp "${T}/canned/"* "${T}/actors/"
 print -r -- '[{"id":"beads-mine","title":"Mine","priority":2,"issue_type":"task","assignee":"claude:test-session","updated_at":"2026-10-29T00:00:00Z"},
  {"id":"beads-theirs","title":"Theirs","priority":2,"issue_type":"task","assignee":"claude:0b8f2c64-7d1e-4c3a-9a55-2f1d6e8b7c10","updated_at":"2026-10-29T00:00:00Z"},
- {"id":"beads-ari","title":"Ari holds it","priority":2,"issue_type":"task","assignee":"Ari Sweedler","updated_at":"2026-10-29T00:00:00Z"}]' > "${T}/actors/in_progress.json"
+ {"id":"beads-ari","title":"Ari holds it","priority":2,"issue_type":"task","assignee":"Ari Sweedler","updated_at":"2026-10-29T00:00:00Z"},
+ {"id":"beads-empty","title":"Released","priority":2,"issue_type":"task","assignee":"","updated_at":"2026-10-29T00:00:00Z"}]' > "${T}/actors/in_progress.json"
 file="$(capture "FAKE_DIR=${T}/actors" -- "${common[@]}")"
-check "holders: this session's actor is self, another session's and a person's are other" "self,other,other" "$(q "${file}" '[.in_progress[].holder] | join(",")')"
+check "holders: this session's actor is self, another session's and a person's are other, an empty assignee none" "self,other,other,none" "$(q "${file}" '[.in_progress[].holder] | join(",")')"
+# the parent's scope.jq: missing, or present without holder, is exit 1 before any read, naming it
+mkdir -p "${T}/scopelib-none" "${T}/scopelib-stub"
+print -r -- 'def inscope($roots; $m): false;' > "${T}/scopelib-stub/scope.jq"
+for lib in none stub; do   # run directly, not through capture: its global LAST_RC is what later $(capture) checks read
+  lib_rc=0
+  env "FAKE_DIR=${T}/canned" "ARI_BEAD_SCOPE_LIB=${T}/scopelib-${lib}" zsh "${FRONTIER}" "${common[@]}" >/dev/null 2>"${T}/scopelib.err" || lib_rc=$?
+  check "scope.jq ${lib}: exit 1" 1 "${lib_rc}"
+  contains "scope.jq ${lib}: the error names it" "scopelib-${lib}/scope.jq" "$(<"${T}/scopelib.err")"
+done
 check "human: id parsed" beads-h1 "$(q "${full}" '.human.ids[0]')"
 check "blocked: ids parsed" "beads-bl1,beads-bl2" "$(q "${full}" '.blocked.ids | join(",")')"
 check "blocked: blockers counted" "2 1" "$(q "${full}" '"\(.blocked.blockers["beads-abc"]) \(.blocked.blockers["beads-def"])"')"

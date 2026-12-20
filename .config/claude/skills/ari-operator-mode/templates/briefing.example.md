@@ -8,7 +8,7 @@ Operator mode on. Reading the tracker through `machine=ozone|ID=%18|pane=3.1|nic
 
 Ready 3, in progress 1, human 1, blocked 2, stale 1; laptop abc1234 dirty 1; read 09:07Z; fresh read
 
-**First principles.** The work is tracked as *beads* (one tracked issue each) in the `bd` workspace `~/beads` on the host `laptop` (machine `ozone`) (shown: the *scope*, this session's epic `beads-epic`), which Claude reaches only by typing into one tmux *pane* (`machine=ozone|ID=%18|pane=3.1|nickname=homelab`, the pane's full label); the checkout there is `~/homelab`, on this Mac `/Users/you/homelab`; a bead is *ready* (open, nothing blocks it), *in progress* (claimed), *stale* (untouched fourteen days), a *human gate* (waits on Ari) or *blocked* (waits on another bead); *doctor* is `bin/doctor.sh`, the project's health command.
+**First principles.** The work is tracked as *beads* (one tracked issue each) in the `bd` workspace `~/beads` on the host `laptop` (machine `ozone`) (shown: the *scope*, this session's root `beads-epic`), which Claude reaches only by typing into one tmux *pane* (`machine=ozone|ID=%18|pane=3.1|nickname=homelab`, the pane's full label); the checkout there is `~/homelab`, on this Mac `/Users/you/homelab`; a bead is *ready* (open, nothing blocks it), *in progress* (claimed), *stale* (untouched fourteen days), a *human gate* (waits on Ari) or *blocked* (waits on another bead); *doctor* is `bin/doctor.sh`, the project's health command.
 
 **State right now**
 - 3 ready; the top is beads-abc "Fix the widget" (P1).
@@ -268,7 +268,7 @@ His next message, "beads-epic", is the scope, not the epic row of Yes and no: th
 - The `laptop` checkout `~/homelab`: `bin/lab` modified by this session and uncommitted; 1 uncommitted edit not listed as this session's; last commits abc1234 first subject, bcd2345 second subject, cde3456 third subject; this Mac's `/Users/you/homelab` is clean at f00ba12.
 ```
 
-Asked to act on a bead the capture does not list: "`<id>` is not among this capture's beads (scope `beads-epic`); I write nothing to it; `add <its epic>` widens the scope.", then the briefing's one question.
+Asked to act on a bead the capture does not list: "`<id>` is not among this capture's beads (scope `beads-epic`); I write nothing to it; `add <its root>` widens the scope.", then the briefing's one question.
 
 Not this: a row for the other session's human gate because bd lists it, a bullet naming its in-progress beads, a show row for `secrets.tf`, a second capture this turn with `--scope all` or with an epic picked from `epics=`, or "beads-epic closes when its children close." as the answer to his scope.
 
