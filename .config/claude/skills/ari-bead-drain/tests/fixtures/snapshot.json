@@ -1,0 +1,15 @@
+[
+  {"id":"proj-a01","title":"Area: P1 autonomous, oldest","status":"open","priority":1,"issue_type":"task","created_at":"2026-01-01T00:00:00Z","created_by":"claude:aaaa","labels":["area"]},
+  {"id":"proj-a02","title":"Decide: P0 waits on Ari","status":"open","priority":0,"issue_type":"decision","created_at":"2026-01-02T00:00:00Z","created_by":"ari","labels":["area","human"]},
+  {"id":"proj-a03","title":"Area: P0 autonomous","status":"open","priority":0,"issue_type":"bug","created_at":"2026-01-03T00:00:00Z","created_by":"claude:aaaa","labels":["area"]},
+  {"id":"proj-a04","title":"Area: P0 claimed by another session","status":"in_progress","priority":0,"issue_type":"task","assignee":"claude:other","created_at":"2026-01-01T12:00:00Z","created_by":"claude:other","labels":["area"]},
+  {"id":"proj-a05","title":"Area: P1 claimed by this session","status":"in_progress","priority":1,"issue_type":"task","assignee":"claude:me","created_at":"2026-01-05T00:00:00Z","created_by":"claude:me","labels":["area"]},
+  {"id":"proj-a06","title":"Area: P1 blocked by a01","status":"open","priority":1,"issue_type":"task","created_at":"2025-12-01T00:00:00Z","created_by":"claude:aaaa","labels":["area"],"dependencies":[{"issue_id":"proj-a06","depends_on_id":"proj-a01","type":"blocks"},{"issue_id":"proj-a06","depends_on_id":"proj-c1","type":"blocks"}]},
+  {"id":"proj-a07","title":"Area: P0 needs an advisor","status":"open","priority":0,"issue_type":"feature","created_at":"2026-01-07T00:00:00Z","created_by":"claude:aaaa","labels":["area","needs-advisor"]},
+  {"id":"proj-e1","title":"Epic: two steps","status":"open","priority":2,"issue_type":"epic","created_at":"2025-11-01T00:00:00Z","created_by":"ari","labels":["area"]},
+  {"id":"proj-e1.1","title":"Epic step one","status":"open","priority":2,"issue_type":"task","parent":"proj-e1","created_at":"2025-11-02T00:00:00Z","created_by":"claude:aaaa","labels":["area"],"dependencies":[{"issue_id":"proj-e1.1","depends_on_id":"proj-e1","type":"parent-child"}]},
+  {"id":"proj-e1.2","title":"Epic step two","status":"open","priority":1,"issue_type":"task","parent":"proj-e1","created_at":"2025-11-03T00:00:00Z","created_by":"claude:aaaa","labels":["area"],"dependencies":[{"issue_id":"proj-e1.2","depends_on_id":"proj-e1.1","type":"blocks"}]},
+  {"id":"proj-e2","title":"Epic: no open children","status":"open","priority":3,"issue_type":"epic","created_at":"2025-10-01T00:00:00Z","created_by":"claude:aaaa","labels":["area"]},
+  {"id":"proj-d1","title":"Area: deferred","status":"deferred","priority":0,"issue_type":"task","created_at":"2025-01-01T00:00:00Z","created_by":"claude:aaaa","labels":["area"]},
+  {"id":"proj-c1","title":"Area: closed","status":"closed","priority":0,"issue_type":"task","created_at":"2025-01-01T00:00:00Z","created_by":"claude:aaaa","labels":["area"]}
+]
