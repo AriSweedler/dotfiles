@@ -18,12 +18,25 @@ step::claude_skills::registry_bin() {
 # Machine inputs: what the registry's `status` classifies. reply: the registry's code and its
 # logging lib, ~/.claude/skills and every entry (a link is fingerprinted through to its target,
 # so a retarget or a dangling link changes it), each tier root and its entries, and each
-# dev repo's skills/ root with the dev-repos manifest that names it.
+# dev repo's skills/ root with the dev-repos manifest that names it. On a clone machine the
+# local tier's root is the clone's local/<machine>/share/claude-skills (~/.local/share/
+# claude-skills only holds what ldf-link assembled from it), named by its exact path so that
+# an absent root fingerprints as '-' and the first local skill, which creates it, is a miss;
+# the machine name follows the registry's ldf_machine_reply, and its file is an input too.
 step::claude_skills::inputs() {
   local bin="${1}" skills="${HOME}/.claude/skills" wt root line sub
+  local -a roots=("${HOME}/.config/claude/skills" "${HOME}/.local/share/claude-skills")
   reply=("${bin}/status" "${bin:h}/lib" "${bin:h}/lib/"*(N.) "${skills}/ari-skill-shellscripts/lib/logging.zsh"
          "${bin:h:h}/ari-skill-shellscripts/lib/logging.zsh" "${skills}" "${skills}/"*(N) "${skills}/.gitignore")
-  for root in "${HOME}/.config/claude/skills" "${HOME}/.local/share/claude-skills"; do reply+=("${root}" "${root}/"*(N)); done
+  if [[ "${ARI_DOTFILES_LDF_GIT_DIR:t}" == .git ]]; then
+    local name_file="${ARI_DOTFILES_MACHINE_NAME_FILE:-${HOME}/.local/share/dotfiles/machine-name}" machine
+    local -a words=()
+    [[ -r "${name_file}" ]] && words=(${=$(<"${name_file}")})
+    machine="${ARI_DOTFILES_MACHINE:-${words[1]:-${HOST%%.*}}}"
+    reply+=("${name_file}")
+    roots+=("${ARI_DOTFILES_LDF_WORK_TREE}/local/${machine}/share/claude-skills")
+  fi
+  for root in "${roots[@]}"; do reply+=("${root}" "${root}/"*(N)); done
   # Each dev repo's skills/ root, and the manifest that names them.
   reply+=("${DEV_REPOS}")
   for sub in "${SUBMODULES[@]}"; do

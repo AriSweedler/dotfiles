@@ -88,5 +88,31 @@ assert_eq "registry found in the clone → its links checked" links_missing "$(s
 assert_contains "the moved tier's links dangle" "$(step_get claude_skills .detail)" "dangling='ari-dotfiles-skill-registry"
 unset ARI_DOTFILES_DF_WORK_TREE
 
+# A clone machine: the local tier's skills live in the local-dotfiles clone, under
+# local/<machine>/share/claude-skills. The first local skill creates that directory, and the
+# cached ok must not hide it. Every input is backdated: the cache stores nothing while an input
+# is under 2 seconds old, which would make the miss below pass without the root as an input.
+mv "${CLONE}/.config/claude/skills" "${TIER}"
+LDF="${FIX}/ldf"
+git init -q --initial-branch=main "${LDF}"
+export ARI_DOTFILES_LDF_GIT_DIR="${LDF}/.git" ARI_DOTFILES_MACHINE=testbox
+bump_now_secs 60
+nm apply claude_skills
+assert_eq "clone machine: apply exits 0" 0 "${RC}"
+age() { find "${HOME}/.claude" "${HOME}/.config/claude" "${HOME}/.local" "${HOME}/.gitmodules" "${LDF}" -exec touch -h -t 202001010000 {} + 2>/dev/null || true; }
+age
+check_skills
+assert_eq "clone machine, no local skill → ok" ok "$(step_get claude_skills .status)"
+check_skills
+assert_contains "unchanged → cache hit" "$(step_get claude_skills .detail)" "cached: true"
+mkdir -p "${LDF}/local/testbox/share/claude-skills/newskill"
+printf -- '---\nname: newskill\n---\n' > "${LDF}/local/testbox/share/claude-skills/newskill/SKILL.md"
+age
+check_skills
+assert_eq "first local skill in the clone → fail" fail "$(step_get claude_skills .status)"
+assert_eq "reason links_missing" links_missing "$(step_get claude_skills .reason)"
+assert_contains "detail names newskill" "$(step_get claude_skills .detail)" "newskill"
+unset ARI_DOTFILES_LDF_GIT_DIR ARI_DOTFILES_MACHINE
+
 if (( FAIL > 0 )); then jq -c '.steps[] | {step, status, reason, detail, fix}' "${FIX}/out.json" >&2; fi
 report
