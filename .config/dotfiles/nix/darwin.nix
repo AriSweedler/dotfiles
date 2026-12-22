@@ -60,6 +60,10 @@
     ];
     casks = [
       "karabiner-elements"
+      # Brightness and volume keys for external displays. A cask, not nixpkgs' monitorcontrol: the
+      # app Nix builds fails codesign --verify --deep, so macOS silently denies its Accessibility grant.
+      # It updates itself (Sparkle), which a cask allows: no switch copies an older build over it.
+      "monitorcontrol"
       "raycast"
     ];
   };
