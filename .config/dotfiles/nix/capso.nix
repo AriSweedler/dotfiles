@@ -82,59 +82,114 @@ let
   shown = v: if v == true then "1" else if v == false then "0" else toString v;
 
   # First the gate: Capso installed at the pinned version with a valid signature, every setting above in
-  # place, and Screen Recording granted. Any miss, and macOS' shortcuts are neither read nor written, so
-  # a Mac is never left with a dead ⌘⇧4. It never fails the switch. The arguments are for a test.
+  # place, and Screen Recording granted. Any miss, or a check that cannot be made, and macOS' shortcuts
+  # are not written, so a Mac is never left with a dead ⌘⇧4. It never fails the switch.
+  #
+  # Every run writes a report (each check with what it wanted and got, macOS' shortcuts before and after,
+  # and this script's store path) to ~/.local/state/dotfiles/capso/last.log. A run that failed a check or
+  # changed something is also appended to history.log there. A failed run puts its report on the Desktop
+  # as capso-cmd-shift-4-warning.log, for /ari-dotfiles; the next good run removes that file.
+  # The arguments are for a test.
   takeOver = pkgs.writeShellScript "capso-take-cmd-shift-4" ''
     app=''${1:-"${config.home.homeDirectory}/Applications/Home Manager Apps/Capso.app"}
     settings=''${2:-${bundleId}}
     tcc=''${3:-"/Library/Application Support/com.apple.TCC/TCC.db"}
     hotkeys=''${4:-com.apple.symbolichotkeys}
+    logs=''${5:-"${config.home.homeDirectory}/.local/state/dotfiles/capso"}
+    desktop=''${6:-"${config.home.homeDirectory}/Desktop"}
+    warning="$desktop/capso-cmd-shift-4-warning.log"
 
-    not_ready() {
-      echo "warning: capso: macOS' own ⌘⇧4 not checked, left as it is: $1" >&2
-      exit 0
+    checks= first= changed=
+    note() { checks+="$1"$'\n'; }
+    fail() { # what, wanted, got, fix
+      note "FAIL  $1: wanted $2, got ''${3:-nothing}"
+      note "      fix: $4"
+      [ -n "$first" ] || first="$1: $4"
     }
+    check() { # what, wanted, got, fix
+      if [ "$3" = "$2" ]; then note "ok    $1: $3"; else fail "$@"; fi
+    }
+    # false is off; true, or nothing (never set, macOS' default), is on.
+    enabled() {
+      /usr/bin/defaults export "$hotkeys" - 2>/dev/null \
+        | /usr/bin/plutil -extract "AppleSymbolicHotKeys.$1.enabled" raw -o - - 2>/dev/null || true
+    }
+    state() { for id in ${toString (lib.attrNames macShortcuts)}; do s=$(enabled "$id"); printf '%s=%s ' "$id" "''${s:-unset}"; done; }
 
-    [ "$(/usr/bin/defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null)" = ${lib.escapeShellArg pin.version} ] \
-      || not_ready "Capso ${pin.version} is not installed"
-    /usr/bin/codesign --verify --deep "$app" 2>/dev/null \
-      || not_ready "Capso's code signature is not valid"
+    check "Capso's version" ${lib.escapeShellArg pin.version} \
+      "$(/usr/bin/defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null)" \
+      "Capso ${pin.version} is not at $app; run dotfiles switch"
+    signature=$(/usr/bin/codesign --verify --deep "$app" 2>&1) && signature=valid
+    check "Capso's code signature" valid "$signature" "the app was changed after it was built; run dotfiles switch"
 
     # jq evens out the key order of the shortcuts' JSON, which Capso may write its own way.
     setting() {
-      [ "$(/usr/bin/defaults read "$settings" "$1" 2>/dev/null | ${pkgs.jq}/bin/jq -cS . 2>/dev/null)" = "$2" ] \
-        || not_ready "its setting $1 is not in place"
+      check "setting $1" "$2" "$(/usr/bin/defaults read "$settings" "$1" 2>/dev/null | ${pkgs.jq}/bin/jq -cS . 2>/dev/null)" \
+        "not what capso.nix sets; run dotfiles switch, then reopen Capso"
     }
     ${lib.concatStrings (lib.mapAttrsToList (name: v: ''
       setting ${name} ${lib.escapeShellArg (shown v)}
     '') settings)}
     # Reading this database takes Full Disk Access: a failed read is "not checked", not "not granted".
-    allowed=$(/usr/bin/sqlite3 -readonly "$tcc" "select auth_value from access where service = 'kTCCServiceScreenCapture' and client = '${bundleId}'" 2>/dev/null) \
-      || not_ready "could not check its Screen Recording permission; give this terminal Full Disk Access, then switch again"
-    [ "$allowed" = 2 ] \
-      || not_ready "it has no Screen Recording permission; grant it in System Settings, then switch again"
+    if allowed=$(/usr/bin/sqlite3 -readonly "$tcc" "select auth_value from access where service = 'kTCCServiceScreenCapture' and client = '${bundleId}'" 2>&1); then
+      check "Screen Recording permission (2 is allowed)" 2 "$allowed" \
+        "grant it to Capso in System Settings > Privacy & Security, then run dotfiles switch"
+    else
+      fail "Screen Recording permission (2 is allowed)" 2 "a failed read: $allowed" \
+        "could not check it; give this terminal Full Disk Access, then run dotfiles switch"
+    fi
 
-    changed=
+    before=$(state)
     off() {
-      now=$(/usr/bin/defaults export "$hotkeys" - 2>/dev/null \
-        | /usr/bin/plutil -extract "AppleSymbolicHotKeys.$1.enabled" raw -o - - 2>/dev/null)
-      [ "$now" = false ] && return
-      if /usr/bin/defaults write "$hotkeys" AppleSymbolicHotKeys -dict-add "$1" "$2"; then
-        changed=1
-      else
-        echo "capso: could not turn off macOS shortcut $1" >&2
-      fi
+      [ "$(enabled "$1")" = false ] && return
+      changed=1
+      error=$(/usr/bin/defaults write "$hotkeys" AppleSymbolicHotKeys -dict-add "$1" "$2" 2>&1)
+      check "macOS shortcut $1 turned off" false "$(enabled "$1")" "defaults write did not take: ''${error:-no error}"
     }
-    ${lib.concatStrings (lib.mapAttrsToList (id: parameters: ''
-      off ${id} ${lib.escapeShellArg (lib.generators.toPlist { escape = true; } {
-        enabled = false;
-        value = { inherit parameters; type = "standard"; };
-      })}
-    '') macShortcuts)}
-    if [ -n "$changed" ]; then
-      echo "capso: turned off macOS' own ⌘⇧4 and ⌃⌘⇧4"
-      # Loads the change into the running session; without it, it waits for the next login.
-      /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+    if [ -z "$first" ]; then
+      ready=1
+      ${lib.concatStrings (lib.mapAttrsToList (id: parameters: ''
+        off ${id} ${lib.escapeShellArg (lib.generators.toPlist { escape = true; } {
+          enabled = false;
+          value = { inherit parameters; type = "standard"; };
+        })}
+      '') macShortcuts)}
+      # Loads a change into the running session; without it, it waits for the next login.
+      [ -z "$changed" ] || /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+    fi
+
+    if [ -z "$ready" ]; then result="WARNING: macOS' own ⌘⇧4 not checked, left as it is"
+    elif [ -n "$first" ]; then result="ERROR: tried to turn off macOS' own ⌘⇧4 and could not"
+    elif [ -n "$changed" ]; then result="OK: turned off macOS' own ⌘⇧4 and ⌃⌘⇧4"
+    else result="OK: macOS' own ⌘⇧4 and ⌃⌘⇧4 were already off"
+    fi
+    report="$result
+    ''${first:+first problem: $first
+    }
+    time:    $(/bin/date '+%Y-%m-%d %H:%M:%S %z')
+    macOS:   $(/usr/bin/sw_vers -productVersion)
+    script:  $0
+    source:  ~/dotfiles/.config/dotfiles/nix/capso.nix
+    logs:    $logs (last.log, history.log)
+    debug:   in Claude Code, type /ari-dotfiles and this file's path
+
+    macOS shortcuts in $hotkeys (30 is ⌘⇧4, 31 is ⌃⌘⇧4; false is off, unset is macOS' default, on)
+      before: $before
+      after:  $(state)
+
+    checks
+    $checks"
+
+    put() { printf '%s\n' "$report" > "$1" || echo "warning: capso: could not write $1" >&2; }
+    /bin/mkdir -p "$logs"
+    put "$logs/last.log"
+    if [ -n "$first$changed" ]; then printf '%s\n----\n' "$report" >> "$logs/history.log"; fi
+    if [ -n "$first" ]; then
+      put "$warning"
+      echo "capso: $result: $first (report: $warning)" >&2
+    else
+      /bin/rm -f "$warning"
+      [ -z "$changed" ] || echo "capso: $result"
     fi
     exit 0
   '';
