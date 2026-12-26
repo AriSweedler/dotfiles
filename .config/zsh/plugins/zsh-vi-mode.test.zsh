@@ -1,4 +1,4 @@
-# Tests for zsh-vi-mode.zsh's Ctrl-W: zle::path_word_edge on fixed buffers, then the real key
+# Tests for zsh-vi-mode.zsh: Ctrl-W, by zle::path_word_edge on fixed buffers, then the real key
 # typed into an interactive shell from Ari's config through zpty.
 # Only runs when OTTO_TEST__ZSH_PLUGINS_ZSH_VI_MODE=true
 [[ "$OTTO_TEST__ZSH_PLUGINS_ZSH_VI_MODE" == "true" ]] || return 0
