@@ -1,6 +1,6 @@
 ---
 name: ari-dotfiles
-description: Edit and commit Ari's two-tier dotfiles (shared: `git df`, ~/.config, every machine; local: `git ldf`, one private repo cloned at ~/local-dotfiles on every machine, holding each machine's and each tag's files, which ldf-link links into ~/.local), run the `dotfiles switch` a commit needs and check the change is live, and, everywhere but the personal laptop, review every unpushed public commit for employer-identifying content before recommending a push
+description: Edit and commit Ari's two-tier dotfiles (shared: `git df`, ~/.config, every machine; local: `git ldf`, one private repo cloned at ~/local-dotfiles on every machine, holding each machine's and each tag's files, which ldf-link links into ~/.local), run the `dotfiles switch` a commit needs and check the change is live, and, everywhere but the personal laptop, review every unpushed public commit for employer-identifying content before recommending a push. Also diagnoses the warning report a dotfiles script leaves on the Desktop when it fails (`~/Desktop/*-warning.log`): use when Ari types a bare /ari-dotfiles, gives a report's path, or mentions a warning, error or log file that appeared on the Desktop
 ---
 
 # Dotfiles
@@ -11,7 +11,9 @@ identical on every machine or belongs to one machine, or to the machines that sh
 commits, runs the `dotfiles switch` a commit needs (Workflow step 3) and pushes the local tier; Ari
 pushes the shared tier, its dev repos and its mirrors. The
 shared tier, its dev repos and its mirrors are public; no push is recommended until each unpushed commit passes **Review before
-push**, except on the personal laptop, where a commit is ready to push as soon as it lands.
+push**, except on the personal laptop, where a commit is ready to push as soon as it lands. When a
+dotfiles script fails and leaves a warning report on the Desktop, this skill is also where Ari brings
+it: **Desktop reports**.
 
 | Tier | Alias | Repo | Worktree | Holds | Remote |
 |---|---|---|---|---|---|
@@ -60,6 +62,50 @@ ganymede) kept the bare repo as `~/.local/local-dotfiles.git.retired`. The archi
 repos' history is `local/ozone/`'s and `local/co2/`'s, merged in by git subtree: `git ldf log --
 local/ozone` shows only the merge, because the old commits recorded their paths at the root.
 State (`~/.local/state`) and cache (`~/.cache`) are never versioned.
+
+## Desktop reports
+
+A dotfiles script that changes a system setting leaves a report at `~/Desktop/<name>-warning.log`
+when a run fails, and its next good run removes it. **Start here at once, without asking, when:**
+- `/ari-dotfiles` comes with a report's path, or Ari mentions such a file; or
+- `/ari-dotfiles` comes bare and the conversation holds no dotfiles task it could mean.
+
+Any other task → **Workflow**.
+
+1. **Find the report**: the path Ari gave, else
+   ```zsh
+   find ~/Desktop -maxdepth 1 -name '*-warning.log' -exec grep -l '^debug:.*/ari-dotfiles' {} +
+   find ~/.local/state/dotfiles -maxdepth 2 -name last.log    # each script's last run, good or bad
+   ```
+   - Several reports → diagnose and answer each on its own.
+   - No report, or the path Ari gave is gone → say so, then give the first line and `time:` of each
+     `last.log`. It starts with `OK` → nothing needs fixing; stop. Anything else is a failed run →
+     go on with that `last.log` as the report. No `last.log` → say no such script has run here; stop.
+   - The first `find` prints an error (`Operation not permitted`) → say the Desktop could not be
+     read, never "no report", and go on from `last.log`.
+   - `new-machine-FAILED.md` is another file: the weekly `dotfiles verify` report. When Ari names it,
+     or it is there and no `*-warning.log` is, give the failed steps and fixes that
+     `dotfiles verify --show` prints; the steps below are not for it.
+2. **Diagnose it.** Read the whole report, the logs in the directory its `logs:` line names, and the
+   code its `source:` line names. **Then follow the script's own procedure in `/ari-dotfiles-nix`**:
+   for `capso-cmd-shift-4-warning.log`, § Debug a Capso report.
+3. **Answer** with four things:
+   - *What failed*: each `FAIL` line, with what it wanted and got. The first line only sums up the run.
+   - *Why*. A check the script could not make (`a failed read`) is "not checked", never "not granted".
+   - *The state the Mac was left in*: the setting now, from the `after:` line, and whether this run
+     changed it (`before:` differs). For Capso: whether macOS' own ⌘⇧4 is on or off.
+   - *The fix*, and whose it is. A permission in System Settings is Ari's to grant: name the app and
+     the pane. A code fix is yours, through **Workflow**.
+
+   ```
+   GOOD: Capso's Screen Recording permission failed: wanted 2 (allowed), got 0. It was never granted
+         or was turned off. macOS' own ⌘⇧4 is still on (30=unset before and after); this run changed
+         nothing. Yours: turn on Capso in System Settings > Privacy & Security > Screen Recording,
+         then tell me and I run the switch that checks again.
+   BAD:  The report says ⌘⇧4 was not checked.      ← the first line, not the failure
+   ```
+4. **Check the fix** as that procedure says: the script runs again at a `dotfiles switch`, which you
+   run. **NEVER delete the report by hand**: the good run removes it.
 
 ## Workflow
 
