@@ -8,6 +8,16 @@ step::watches claude_notifications '.config/claude/bin/**'
 
 readonly CLAUDE_NOTIFIER_BUNDLE='fr.julienxx.oss.terminal-notifier'
 
+# Prints every command settings.json wires to <event>, one per line, with a leading $HOME, ${HOME}
+# or ~ expanded as the shell does when the hook runs: Nix's file spells the home directory $HOME, so
+# one file serves every machine.
+step::claude_notifications::hook_commands() {
+  local event="${1}" settings="${2}"
+  jq -r --arg event "${event}" --arg home "${HOME}" \
+    '.hooks[$event] // [] | .[].hooks[]?.command // empty | sub("^(\\$HOME|\\$\\{HOME\\}|~)/"; "\($home)/")' \
+    "${settings}" 2>/dev/null || true
+}
+
 # Prints "on <style>", off, unregistered (no entry for the bundle) or unknown (no usernoted prefs
 # file, as in the test world, or an unreadable one). The style is the app's alert style in System
 # Settings > Notifications: persistent (flags bit 4: the banner stays until dismissed), temporary
@@ -35,7 +45,7 @@ check::claude_notifications() {
   fi
   local current=""
   if [[ -f "${settings}" ]]; then
-    current="$(jq -r '.hooks.Notification[0].hooks[0].command // ""' "${settings}" 2>/dev/null || true)"
+    current="${"$(step::claude_notifications::hook_commands Notification "${settings}")"%%$'\n'*}"
   fi
   if [[ "${current}" != "${expected}" ]]; then
     verdict fail hook_mismatch -d "hook='${current}' expected='${expected}' settings='${settings}'" -f "${CLI_NAME} apply claude_notifications"
@@ -43,13 +53,13 @@ check::claude_notifications() {
   fi
   # The headless-Chrome guard is a second hook initialize.sh wires (PreToolUse, matcher Bash).
   local guard="${HOME}/.config/claude/bin/pretooluse-headless-chrome-guard.sh" guard_hooks
-  guard_hooks="$(jq -r --arg cmd "${guard}" '[.hooks.PreToolUse // [] | .[].hooks[]? | select(.command == $cmd)] | length' "${settings}" 2>/dev/null || echo 0)"
+  guard_hooks="$(step::claude_notifications::hook_commands PreToolUse "${settings}" | grep -cxF -- "${guard}" || true)"
   if [[ "${guard_hooks}" != 1 ]]; then
     verdict fail guard_mismatch -d "PreToolUse guard hooks=${guard_hooks} expected=1 | guard='${guard}' settings='${settings}'" -f "${CLI_NAME} apply claude_notifications"
     return 0
   fi
   local stop="${HOME}/.config/claude/bin/stop-fire.sh" stop_hooks
-  stop_hooks="$(jq -r --arg cmd "${stop}" '[.hooks.Stop // [] | .[].hooks[]? | select(.command == $cmd)] | length' "${settings}" 2>/dev/null || echo 0)"
+  stop_hooks="$(step::claude_notifications::hook_commands Stop "${settings}" | grep -cxF -- "${stop}" || true)"
   if [[ "${stop_hooks}" != 1 ]]; then
     verdict fail stop_mismatch -d "Stop hooks=${stop_hooks} expected=1 | stop='${stop}' settings='${settings}'" -f "${CLI_NAME} apply claude_notifications"
     return 0

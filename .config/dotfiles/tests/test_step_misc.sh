@@ -317,6 +317,17 @@ check_step claude_notifications
 assert_eq "all three hooks wired → ok" ok "$(status_of claude_notifications)"
 assert_json "guard hook wired" "${HOME}/.claude/settings.json" '[.hooks.PreToolUse[].hooks[].command] | map(select(endswith("pretooluse-headless-chrome-guard.sh"))) | length' "1"
 assert_json "stop hook wired" "${HOME}/.claude/settings.json" '.hooks.Stop[0].hooks[0].command' "${HOME}/.config/claude/bin/stop-fire.sh"
+# Nix's settings.json spells the home directory $HOME (the shell expands it when a hook runs).
+# shellcheck disable=SC2016  # the literal spellings, as a settings file holds them
+for _home in '$HOME' '${HOME}' '~'; do
+  jq --arg from "${HOME}/" --arg to "${_home}/" '(.hooks[][].hooks[].command) |= (if startswith($from) then $to + .[($from | length):] else . end)' \
+    "${HOME}/.claude/settings.json" > "${HOME}/.claude/settings.spelled.json"
+  cp "${HOME}/.claude/settings.json" "${HOME}/.claude/settings.absolute.json"
+  mv "${HOME}/.claude/settings.spelled.json" "${HOME}/.claude/settings.json"
+  check_step claude_notifications
+  assert_eq "hooks spelled ${_home}/… → ok" ok "$(status_of claude_notifications)"
+  mv "${HOME}/.claude/settings.absolute.json" "${HOME}/.claude/settings.json"
+done
 # macOS's per-app switch: usernoted keeps it as bit 25 of the app's flags.
 _nc="${HOME}/usernoted.plist"
 export ARI_DOTFILES_USERNOTED_PLIST="${_nc}"

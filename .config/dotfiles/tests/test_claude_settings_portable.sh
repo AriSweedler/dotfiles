@@ -25,7 +25,7 @@ assert_contains "the guard hook says \$HOME" \
 # one (~/.config/claude linked whole to the clone, ~/.claude/skills/* linked to the tier's skills),
 # and each command run through /bin/sh, as Claude Code runs a hook.
 CLONE="$(cd "${ORIG_CONFIG_DIR}/.." && pwd)"
-FAKE_HOME="$(mktemp -d "${TMPDIR:-/tmp}/claude-settings-home.XXXXXX")" || abort "mktemp failed"
+FAKE_HOME="$(mktemp -d "$(cd "${TMPDIR:-/tmp}" && pwd)/claude-settings-home.XXXXXX")" || abort "mktemp failed"
 trap 'rm -rf "${FAKE_HOME}"' EXIT
 mkdir -p "${FAKE_HOME}/.config" "${FAKE_HOME}/.claude"
 ln -s "${CLONE}/.config/claude" "${FAKE_HOME}/.config/claude"
@@ -52,6 +52,28 @@ run_guard() {
 assert_eq "the guard, run as a hook, blocks headless Chrome.app" 2 \
   "$(run_guard 'open -a "Google Chrome" --args --headless')"
 assert_eq "the guard, run as a hook, allows everything else" 0 "$(run_guard 'ls --headless')"
+
+# initialize.sh (dotfiles apply claude_notifications) on a linked settings file: it leaves wired
+# hooks alone, and writes a missing one through the link, spelled $HOME. A brew that fails keeps
+# it from installing anything, so this needs a terminal-notifier already here.
+if [[ -x "/etc/profiles/per-user/$(id -un)/bin/terminal-notifier" || -x /opt/homebrew/bin/terminal-notifier ]]; then
+  mkdir -p "${FAKE_HOME}/stubs" "${FAKE_HOME}/.config/zsh"
+  printf '#!/bin/sh\nexit 1\n' > "${FAKE_HOME}/stubs/brew"
+  chmod +x "${FAKE_HOME}/stubs/brew"
+  ln -s "${CLONE}/.config/zsh/plugins" "${FAKE_HOME}/.config/zsh/plugins"
+  linked="${FAKE_HOME}/tracked.json"
+  ln -s "${linked}" "${FAKE_HOME}/.claude/settings.json"
+  init() { HOME="${FAKE_HOME}" PATH="${FAKE_HOME}/stubs:${PATH}" "${FAKE_HOME}/.config/claude/bin/initialize.sh" > /dev/null 2>&1; echo $?; }
+
+  cp "${SETTINGS}" "${linked}"
+  assert_eq "initialize.sh accepts the shipped settings" 0 "$(init)"
+  assert_eq "initialize.sh leaves wired \$HOME hooks unchanged" "$(cat "${SETTINGS}")" "$(cat "${FAKE_HOME}/.claude/settings.json")"
+
+  jq 'del(.hooks.Notification, .hooks.Stop, .hooks.PreToolUse)' "${SETTINGS}" > "${linked}"
+  assert_eq "initialize.sh wires the missing hooks" 0 "$(init)"
+  assert_eq "settings.json is still a link" yes "$([[ -L "${FAKE_HOME}/.claude/settings.json" ]] && echo yes || echo no)"
+  assert_eq "the wired hooks equal the shipped ones" "$(jq -S .hooks "${SETTINGS}")" "$(jq -S .hooks "${linked}")"
+fi
 
 # The check itself catches the rewrite Claude Code makes. No world: this suite reads one file and
 # runs on any OS.

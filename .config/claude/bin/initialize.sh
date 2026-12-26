@@ -18,10 +18,18 @@ readonly CLAUDE_SCRIPT_ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 # shellcheck source=/dev/null
 . "${CLAUDE_SCRIPT_ROOT}/lib/notification-lib.sh"
 
-readonly CLAUDE_SETTINGS="${HOME}/.claude/settings.json"
-readonly NOTIFICATION_SCRIPT="${CLAUDE_BIN_DIR}/notification-fire.sh"
-readonly STOP_SCRIPT="${CLAUDE_BIN_DIR}/stop-fire.sh"
-readonly GUARD_SCRIPT="${CLAUDE_BIN_DIR}/pretooluse-headless-chrome-guard.sh"
+# The file itself, not a link to it: on a personal machine ~/.claude/settings.json links to the
+# tracked copy, and the mv below would replace the link with a real file.
+CLAUDE_SETTINGS="${HOME}/.claude/settings.json"
+readonly CLAUDE_SETTINGS="${CLAUDE_SETTINGS:A}"
+# Written with a literal $HOME, which the shell expands when the hook runs: that file serves
+# machines whose home directories differ.
+readonly HOOK_BIN_DIR="${CLAUDE_BIN_DIR/#${HOME}\//\$HOME/}"
+readonly NOTIFICATION_SCRIPT="${HOOK_BIN_DIR}/notification-fire.sh"
+readonly STOP_SCRIPT="${HOOK_BIN_DIR}/stop-fire.sh"
+readonly GUARD_SCRIPT="${HOOK_BIN_DIR}/pretooluse-headless-chrome-guard.sh"
+# jq: `same` holds when a hook command is $cmd, whichever way it spells the home directory.
+readonly JQ_SAME='def spelled: sub("^(\($home)|\\$\\{HOME\\}|~)/"; "$HOME/"); def same: (.command // "" | spelled) == $cmd;'
 # Claude Code only spawns the hook for Bash commands matching this rule, so
 # ordinary commands pay nothing for it.
 readonly GUARD_IF='Bash(*--headless*)'
@@ -67,7 +75,7 @@ ensure_claude_hook() {
 
   local current
   current=$(jq -r '.hooks.Notification[0].hooks[0].command // ""' "${CLAUDE_SETTINGS}" 2>/dev/null || true)
-  if [[ "${current}" == "${NOTIFICATION_SCRIPT}" ]]; then
+  if jq -e --arg cmd "${NOTIFICATION_SCRIPT}" --arg home "${HOME}" "${JQ_SAME}"' .hooks.Notification[0].hooks[0] // {} | same' "${CLAUDE_SETTINGS}" >/dev/null 2>&1; then
     log "hook already configured"
     return 0
   fi
@@ -87,15 +95,15 @@ ensure_claude_hook() {
 #   0 on success, non-zero on jq failure.
 #######################################
 ensure_stop_hook() {
-  if [[ "$(jq -r --arg cmd "${STOP_SCRIPT}" '[.hooks.Stop // [] | .[].hooks[]? | select(.command == $cmd)] | length' "${CLAUDE_SETTINGS}" 2>/dev/null)" == "1" ]]; then
+  if [[ "$(jq -r --arg cmd "${STOP_SCRIPT}" --arg home "${HOME}" "${JQ_SAME}"' [.hooks.Stop // [] | .[].hooks[]? | select(same)] | length' "${CLAUDE_SETTINGS}" 2>/dev/null)" == "1" ]]; then
     log "stop hook already configured"
     return 0
   fi
   log "adding stop hook: ${STOP_SCRIPT}"
   local tmp
   tmp=$(mktemp)
-  jq --arg cmd "${STOP_SCRIPT}" \
-    '.hooks.Stop = ([.hooks.Stop // [] | .[] | select(any(.hooks[]?; .command == $cmd) | not)] + [{hooks: [{type: "command", command: $cmd}]}])' \
+  jq --arg cmd "${STOP_SCRIPT}" --arg home "${HOME}" \
+    "${JQ_SAME}"' .hooks.Stop = ([.hooks.Stop // [] | .[] | select(any(.hooks[]?; same) | not)] + [{hooks: [{type: "command", command: $cmd}]}])' \
     "${CLAUDE_SETTINGS}" >"${tmp}" && mv "${tmp}" "${CLAUDE_SETTINGS}"
 }
 
@@ -110,8 +118,8 @@ ensure_headless_chrome_guard() {
   local want current
   want=$(jq -nc --arg cmd "${GUARD_SCRIPT}" --arg if "${GUARD_IF}" \
     '{matcher: "Bash", hooks: [{type: "command", command: $cmd, if: $if, timeout: 5}]}')
-  current=$(jq -c --arg cmd "${GUARD_SCRIPT}" \
-    '[.hooks.PreToolUse // [] | .[] | select(any(.hooks[]?; .command == $cmd))] | first // empty' \
+  current=$(jq -c --arg cmd "${GUARD_SCRIPT}" --arg home "${HOME}" \
+    "${JQ_SAME}"' [.hooks.PreToolUse // [] | .[] | select(any(.hooks[]?; same))] | first // empty | .hooks[]?.command |= spelled' \
     "${CLAUDE_SETTINGS}" 2>/dev/null || true)
   if [[ "${current}" == "${want}" ]]; then
     log "guard hook already configured"
@@ -121,8 +129,8 @@ ensure_headless_chrome_guard() {
 
   local tmp
   tmp=$(mktemp)
-  jq --arg cmd "${GUARD_SCRIPT}" --argjson want "${want}" \
-    '.hooks.PreToolUse = ([.hooks.PreToolUse // [] | .[] | select(any(.hooks[]?; .command == $cmd) | not)] + [$want])' \
+  jq --arg cmd "${GUARD_SCRIPT}" --arg home "${HOME}" --argjson want "${want}" \
+    "${JQ_SAME}"' .hooks.PreToolUse = ([.hooks.PreToolUse // [] | .[] | select(any(.hooks[]?; same) | not)] + [$want])' \
     "${CLAUDE_SETTINGS}" >"${tmp}" && mv "${tmp}" "${CLAUDE_SETTINGS}"
 }
 
