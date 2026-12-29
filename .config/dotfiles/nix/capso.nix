@@ -50,11 +50,12 @@ let
   optShift = name: key name [ "option" "shift" ];
 
   # A switch puts these back over a change made in Capso's settings; quit and reopen Capso to load them.
-  # No key yet: captureAllInOne captureAreaAndPin captureLastArea editClipboardImage pinFromClipboard
+  # No key yet: captureAllInOne captureAreaAndPin editClipboardImage pinFromClipboard
   # recordFullscreen selfTimerCapture togglePins translateTypedText. The editor's own tool keys
   # (A arrow, T text, ...) are fixed in Capso's code.
   shortcuts = {
     captureAreaAndAnnotate = key "4" [ "cmd" "shift" ];
+    captureLastArea = key "4" [ "control" "shift" "cmd" ]; # the last area again, at once; no adjusting
     captureArea = optShift "1";
     captureFullscreen = optShift "2";
     captureWindow = optShift "3";
