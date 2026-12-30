@@ -102,6 +102,8 @@ _ari_ssh_completion_hosts() {
     [[ -r $f ]] || continue
     for p in ${(s:,:)${(j:,:)${${(f)"$(<$f)"}%%[ |#]*}}}; do
       [[ $p == (#b)\[(*)\]:<-> ]] && p=$match[1]
+      # A .local or bare (tailnet) name is offered only when ~/.ssh/config names it.
+      [[ $p == *.local || $p != *.* ]] && continue
       [[ -z $p || $p == *[*?]* || $p == <->.<->.<->.<-> || $p == [0-9a-f:]## ]] && continue
       hosts+=( $p )
     done
