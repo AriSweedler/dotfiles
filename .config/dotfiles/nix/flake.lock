@@ -76,11 +76,11 @@
     "plugged": {
       "flake": false,
       "locked": {
-        "lastModified": 1796224409,
-        "narHash": "sha256-FkOsESsiVvvtKXJVzf50rsrfysH8O5F/DHDilPItuCk=",
+        "lastModified": 1798579737,
+        "narHash": "sha256-zd4ZXGr+/FqvdcFGebFOCRDZmD7j0eeYaC5jWaMLUF8=",
         "owner": "AriSweedler",
         "repo": "plugged",
-        "rev": "f2978a16668166fd1847708c38b77d0fb1561df7",
+        "rev": "f15f58256681baafd30ace985ea66a50cd8194ef",
         "type": "github"
       },
       "original": {
