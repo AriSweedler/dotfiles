@@ -111,6 +111,8 @@ _ari_ssh_completion_hosts() {
   reply=( $hosts )
 }
 zstyle -e ':completion:*:(ssh|scp|sftp|rsync):*' hosts '_ari_ssh_completion_hosts'
+# In the config's order, not the alphabet's.
+zstyle ':completion:*:(ssh|scp|sftp|rsync):*:hosts' sort false
 
 # Configure tab completions
 setopt MENU_COMPLETE   # Immediately insert first match, TAB cycles
