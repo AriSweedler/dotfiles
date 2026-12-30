@@ -70,7 +70,8 @@
     "soft_deny": [
       "$defaults",
       "Bash(bin/cloudflare-allowlist.sh:*) — writes ufw rules gating port 443 ingress; treat as a security/network-posture change requiring review",
-      "Bash(bin/vault:*) with no --dry-run — writes secrets from 1Password into .env; review before unattended regen"
+      "Bash(bin/vault:*) with no --dry-run — writes secrets from 1Password into .env; review before unattended regen",
+      "Bash(lab secrets fill:*) with --execute, also as bin/lab secrets fill or through lab ops host — writes secrets from 1Password into .env; review before unattended regen"
     ],
     "environment": [
       "### Org-wide",
