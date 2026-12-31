@@ -63,6 +63,7 @@ expanded it as a command substitution, so `dotfiles push --help` opened an ssh c
 | `.config/bin/repo` | move among a repo's checkouts, label the tmux window | `repo.test.zsh` (21); install check (`--help`) | placed (git-kit) | covered |
 | `.config/bin/json-sort` | wrapper over `json_sort.zsh` | `json_sort.test.zsh` (30); install check | placed (mac-utils) | covered |
 | `.config/bin/open-any` | wrapper over `open_any.zsh` | `open_any.test.zsh` (22) | placed (mac-utils) | covered |
+| `.config/bin/open-dir` | wrapper over `open_dir.zsh` | `open_dir.test.zsh` (55) | no | covered |
 | `.config/bin/open-link` | wrapper over `open_link.zsh` | `open_link.test.zsh` (31) | placed (mac-utils) | covered |
 | `.config/bin/ari-driving` | link to the ari-driving-tmux skill's bin | `ari-driving.test.zsh` (65) | no | covered: see the skills table |
 | `.config/bin/alttab-free-build` | link to `.config/alttab/bin/alttab-free-build`: build AltTab Free from source, patch, install | `test_alttab_edit.sh` (76), `test_alttab_step.sh` (43) | no | covered for the patch workflow the tests drive; the build itself needs Xcode and the network: no test needed beyond that |
